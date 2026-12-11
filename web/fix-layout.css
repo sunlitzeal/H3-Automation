@@ -1,0 +1,666 @@
+/* ═══════════════════════════════════════════════════════════════
+   布局定版覆盖层
+   原则：
+     1. 宽度在每一层都强制 100%，任何状态都不改变
+     2. 选中/完成等状态只改颜色，不参与尺寸计算
+     3. 彻底移除 contain / content-visibility（会干扰宽度推导）
+     4. 卡片内部用 grid，但列宽用 minmax 保证不被内容撑破
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ───── 1. 移除所有可能干扰布局推导的属性 ───── */
+.tabbody {
+  contain: none !important;
+}
+
+.vblock,
+.scard,
+.scard-body,
+.scard-left,
+.scard-right,
+.prompt-box,
+.simgs,
+.seggrid,
+.segcard {
+  content-visibility: visible !important;
+  contain: none !important;
+}
+
+/* ───── 2. 全链路强制宽度 ───── */
+#detail,
+#detail > .tabbody {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.vblock {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin-bottom: var(--sp-3);
+}
+
+.vshots {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  width: 100%;
+  min-width: 0;
+  background: var(--border-subtle);
+}
+
+/* 卡片：flex 列的子项 + 显式 100% 宽，双保险 */
+.vshots > .scard {
+  width: 100% !important;
+  max-width: 100%;
+  min-width: 0;
+  align-self: stretch;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  margin: 0;
+}
+
+/* ───── 3. 卡片基础样式：边框恒定，状态只改颜色 ───── */
+.scard {
+  display: block;
+  padding: var(--sp-4);
+  background: var(--bg-surface);
+  border-style: solid;
+  border-width: 1px 1px 1px 3px;
+  border-color: transparent;
+  border-left-color: transparent;
+  border-radius: 0;
+  position: relative;
+  box-sizing: border-box;
+  transition: background .15s ease, border-color .15s ease;
+}
+
+/* 状态：只改左边框颜色，宽度不变（因为 3px 一直存在） */
+.scard.ok   { border-left-color: var(--success); }
+.scard.run  { border-left-color: var(--accent); }
+.scard.err  { border-left-color: var(--danger); }
+.scard.warn { border-left-color: var(--warning); }
+
+/* 选中：背景 + 左边框色，绝对不改尺寸 */
+.scard.sel {
+  background: var(--accent-subtle);
+  border-left-color: var(--accent);
+  animation: none !important;
+  transform: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+.scard.sel.ok {
+  background: var(--accent-subtle);
+  border-left-color: var(--success);
+}
+
+/* 其余状态的阴影/动画全部禁用 */
+.scard.ok,
+.scard.run,
+.scard.err,
+.scard.warn,
+.scard.sel.ok {
+  box-shadow: none !important;
+  animation: none !important;
+  transform: none !important;
+}
+
+.scard:hover {
+  background: var(--bg-elevated);
+  border-color: transparent;
+  border-left-color: inherit;
+}
+.scard.sel:hover {
+  background: var(--accent-subtle);
+}
+
+/* ───── 4. 卡片头部：不换行、不跳动 ───── */
+.scard-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 24px;
+  margin-bottom: var(--sp-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.sck {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-width: 0;
+  cursor: pointer;
+  user-select: none;
+}
+.sck input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  min-width: 15px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.sck b {
+  white-space: nowrap;
+  font-size: var(--fs-md);
+}
+
+.smeta-inline {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-left: auto;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--fg-tertiary);
+}
+
+/* ───── 5. 卡片双栏：宽度自适应，不被内容撑破 ───── */
+.scard-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 300px);
+  gap: var(--sp-4);
+  margin-top: var(--sp-3);
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.scard-left,
+.scard-right {
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+}
+
+/* 窄屏：单栏，提示词独占整行 */
+@media (max-width: 1240px) {
+  .scard-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .scard-right {
+    margin-top: var(--sp-2);
+  }
+}
+
+/* ───── 6. 提示词框 ───── */
+.prompt-box {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin-bottom: var(--sp-2);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+
+.pb-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  row-gap: 4px;
+  padding: 6px 10px;
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+
+.pb-title {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--fg-tertiary);
+  letter-spacing: .02em;
+  text-transform: uppercase;
+}
+
+.pb-btn {
+  flex: 0 0 auto;
+  margin-left: 0;
+  padding: 1px 9px;
+  font-size: 10.5px;
+  color: var(--fg-tertiary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pb-btn:first-of-type { margin-left: auto; }
+.pb-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+.pb-body {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  font-size: var(--fs-base);
+  line-height: 1.66;
+  color: var(--fg-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.pb-body.neg {
+  font-size: var(--fs-sm);
+  color: #b09090;
+}
+.pb-body.clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+/* ───── 7. 挂图 ───── */
+.simgs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  width: 100%;
+  min-width: 0;
+  margin-bottom: var(--sp-3);
+}
+
+.imgcard {
+  flex: 0 0 auto;
+  width: 86px;
+}
+
+/* ───── 8. 视频片段区 ───── */
+.seg-empty {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: var(--sp-3);
+  padding: var(--sp-3);
+  text-align: center;
+  background: var(--bg-inset);
+  border: 1px dashed var(--border-default);
+  border-radius: var(--r-md);
+}
+
+.segbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: var(--sp-3);
+  padding: 6px 10px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+}
+
+.segbar-title {
+  flex: 0 0 auto;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--fg-tertiary);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+.segpill {
+  flex: 0 0 auto;
+  padding: 1px 9px;
+  font-size: 10.5px;
+  border-radius: var(--r-full);
+  background: var(--bg-elevated);
+  color: var(--fg-tertiary);
+  border: 1px solid var(--border-default);
+}
+.segpill.final   { color: var(--accent); border-color: var(--copper-900); background: var(--accent-subtle); }
+.segpill.pre     { color: #9fd; border-color: #1e3a36; background: #12211f; }
+.segpill.pre_face{ color: #ca9; border-color: #3a2a1e; background: #211a12; }
+
+.segbar-btn {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 3px 11px;
+  font-size: var(--fs-xs);
+  color: var(--fg-tertiary);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.segbar-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.seggrid {
+  display: none;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: var(--sp-2);
+  width: 100%;
+  min-width: 0;
+  margin-top: var(--sp-2);
+  box-sizing: border-box;
+}
+.seggrid.expanded {
+  display: grid;
+}
+
+.segcard {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 7px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+}
+.segcard:hover {
+  border-color: var(--border-strong);
+}
+
+.segcard-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-bottom: 5px;
+}
+.segkind {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  font-size: 9.5px;
+  border-radius: 3px;
+  background: var(--bg-raised);
+  color: var(--fg-tertiary);
+  white-space: nowrap;
+}
+.segkind.final   { color: var(--accent); background: var(--accent-subtle); }
+.segkind.pre     { color: #9fd; background: #12211f; }
+.segkind.pre_face{ color: #ca9; background: #211a12; }
+.segidx {
+  flex: 0 0 auto;
+  font-size: 9.5px;
+  color: var(--fg-disabled);
+  font-variant-numeric: tabular-nums;
+}
+.segname {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 10.5px;
+  color: var(--fg-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.segvideo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: var(--r-sm);
+}
+
+.segcard-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+.segtool {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  color: var(--fg-tertiary);
+  background: var(--bg-raised);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.segtool:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+/* ───── 9. 统计条与工具条 ───── */
+.board-stats,
+.gen-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(106px, 1fr));
+  gap: var(--sp-2);
+  width: 100%;
+  min-width: 0;
+  margin-bottom: var(--sp-4);
+  box-sizing: border-box;
+}
+
+.board-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-width: 0;
+  margin-bottom: var(--sp-3);
+}
+.board-toolbar button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   定版覆盖 #2：清除所有影响尺寸的属性
+   ══════════════════════════════════════════════════════════════ */
+
+/* ── 1. 彻底禁用 run 状态的流光（background-size:200% 会撑宽元素）── */
+.scard.run {
+  background-image: none !important;
+  background-size: auto !important;
+  animation: none !important;
+}
+
+/* ── 2. 所有卡片状态：只用 background-color + border-left-color ── */
+.scard,
+.scard.ok,
+.scard.run,
+.scard.err,
+.scard.warn,
+.scard.sel,
+.scard.sel.ok,
+.scard:hover,
+.scard.sel:hover {
+  background-image: none !important;
+  background-size: auto !important;
+  animation: none !important;
+  transform: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+  filter: none !important;
+  will-change: auto !important;
+  padding: var(--sp-4) !important;
+  margin: 0 !important;
+  border-style: solid !important;
+  border-width: 1px 1px 1px 3px !important;
+  box-sizing: border-box !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  align-self: stretch !important;
+  flex: 0 0 auto !important;
+}
+
+/* 状态色 */
+.scard.ok   { border-left-color: var(--success) !important; }
+.scard.run  { border-left-color: var(--accent)  !important; }
+.scard.err  { border-left-color: var(--danger)  !important; }
+.scard.warn { border-left-color: var(--warning) !important; }
+
+/* 选中：只换背景色 */
+.scard.sel {
+  background-color: var(--accent-subtle) !important;
+  border-left-color: var(--accent) !important;
+}
+.scard.sel.ok {
+  background-color: var(--accent-subtle) !important;
+  border-left-color: var(--success) !important;
+}
+
+/* 悬停：只换背景色 */
+.scard:hover {
+  background-color: var(--bg-elevated) !important;
+}
+.scard.sel:hover {
+  background-color: var(--accent-subtle) !important;
+}
+
+/* ── 4. 描述与提示词区：宽度锁定 ── */
+.sdesc,
+.sreason,
+.progress {
+  width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+.scard-body {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 290px) !important;
+  gap: var(--sp-3) !important;
+  margin: var(--sp-3) 0 0 0 !important;
+  padding: 0 !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+@container (max-width: 650px) {
+  .scard-body {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .scard-right { margin-top: var(--sp-2) !important; }
+}
+
+.scard-left,
+.scard-right {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  overflow: visible !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+/* ── 5. 提示词框 ── */
+.prompt-box {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+  margin: 0 0 var(--sp-2) 0 !important;
+}
+
+.pb-head {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 5px 9px !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+.pb-title {
+  flex: 0 0 auto !important;
+  white-space: nowrap !important;
+}
+
+.pb-btn {
+  flex: 0 0 auto !important;
+  white-space: nowrap !important;
+  padding: 1px 8px !important;
+}
+.pb-btn:first-of-type { margin-left: auto !important; }
+
+.pb-body {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+  overflow-wrap: anywhere !important;
+}
+
+/* ── 6. 挂图 ── */
+.simgs {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: var(--sp-2) !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  margin: 0 0 var(--sp-3) 0 !important;
+  padding: 0 !important;
+}
+.imgcard {
+  flex: 0 0 auto !important;
+  width: 86px !important;
+  min-width: 86px !important;
+  max-width: 86px !important;
+}
+
+/* ── 7. 容器链宽度锁定 ── */
+#detail,
+#detail > .tabbody,
+.tabbody > *,
+.vblock,
+.vshots,
+.vshots > .scard {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+.vshots {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+}
+.vshots[hidden] { display: none !important; }
+
+/* ── 8. 片段区宽度锁定 ── */
+.seg-empty,
+.segbar,
+.seggrid {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+.segcard {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}

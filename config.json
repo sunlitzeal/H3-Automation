@@ -1,0 +1,48 @@
+{
+  "comfyui_api": "http://127.0.0.1:8188",
+  "comfyui_autostart": {"cwd":"D:\\ComfyUI-aki-v1.7\\ComfyUI","command":["D:\\ComfyUI-aki-v1.7\\python\\python.exe","main.py","--listen","127.0.0.1","--port","8188","--use-sage-attention"]},
+  "comfyui_input_dir": "D:\\ComfyUI-aki-v1.7\\ComfyUI\\input",
+  "output_dir": "D:\\ComfyUI-aki-v1.7\\ComfyUI\\output",
+  "workflow_template": "templates/director_workflow.json",
+  "h3_default_workflow": "optimized_base",
+  "h3_workflows": {
+    "optimized": "templates/director_workflow_optimized.json",
+    "optimized_base": "templates/director_workflow_optimized_base.json"
+  },
+  "assets_map": "assets_map.json",
+  "asset_roots": [
+    "F:\\水利水文总剧本素材\\剧本一剧情\\一\\素材"
+  ],
+  "defaults": {
+    "width": 864,
+    "height": 480,
+    "fps": 24,
+    "seed": 666,
+    "continuity_overlap_frames": 22,
+    "continuity_from_prev": false,
+    "strip_negative": false,
+    "strip_meta": false,
+    "auto_tag": false,
+    "min_match_score": 55,
+    "max_ref_images": 9,
+    "model_unet": "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors",
+    "model_te": "qwen3vl_32b_minimax_h3_bf16.safetensors",
+    "model_vae": "minimax_h3_video_vae_fp16.safetensors",
+    "model_lora": "minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
+    "steps": 20,
+    "cache_name": "final_v3"
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8787
+  },
+  "analysis": {
+    "max_shot_seconds": 4.5,
+    "min_shot_seconds": 2.0,
+    "target_shot_seconds": 4.5,
+    "cut_on_dialogue": true,
+    "cut_on_scene_change": true,
+    "cut_on_action_beat": true,
+    "shot_note": "max_shot_seconds 对齐 H3 实测静音上限 107 帧 @24fps = 4.46s；超过此长度无台词镜头人声概率显著上升"
+  }
+}

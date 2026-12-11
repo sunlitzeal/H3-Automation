@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# 前端依赖（本地 npm install 生成）
+node_modules/
+
+# AI 模型与运行时（本地下载/安装，体积过大不入库）
+qc_models/
+
+# 项目运行产物（生成的分镜数据与视频）
+projects/
+
+# 本地大二进制 / 日志 / 配置备份
+InfiniteCanvas-ComfyBridge.exe
+InfiniteCanvas-ComfyBridge.exe.2bdc2b7c.bak
+comfyui-recovery.log
+*.before-auto-lan
+*.before-recovery

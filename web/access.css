@@ -1,0 +1,24 @@
+body[data-access="view"] :is(#uploadBox, label[for="fileInput"], #empty .primary, .pdel, #trashBtn,
+  .rail-btn[onclick="openTrash()"], #boardRunBtn, .runbar, .export-main button[onclick="stitchNow()"],
+  .img-edit, .pick-item, .dlg-btns button.primary, [onclick^="clearSlotImage"], .tr-actions, .trash-head button) {
+  display: none !important;
+}
+body[data-access="view"] .generation-workspace {
+  grid-template-columns: minmax(0, 1fr);
+}
+:is(#accessDialog, #assetDialog) {
+  width: min(420px, 92vw); margin: auto; padding: 22px; border-radius: var(--r-lg);
+  color: var(--fg-primary); background: var(--bg-surface); border: 1px solid var(--border-default);
+}
+#accessDialog h2 { font-size: 18px; }
+#accessDialog p { margin: 12px 0; color: var(--fg-secondary); }
+#accessDialog input { accent-color: var(--accent); }
+#accessDialog::backdrop { background: rgba(0,0,0,.64); }
+#accessSettings[hidden], #assetSettings[hidden] { display: none; }
+#assetDialog { width: min(520px, 92vw); }
+#assetDialog::backdrop { background: rgba(0,0,0,.64); }
+#assetDialog h2 { font-size: 18px; }
+#assetDialog p { margin: 12px 0; color: var(--fg-secondary); }
+.asset-path-row, .asset-actions { display: flex; gap: 8px; margin-top: 8px; }
+.asset-path-row input { min-width: 0; flex: 1; padding: 8px; color: inherit; background: var(--bg-surface); border: 1px solid var(--border-default); }
+.asset-actions { justify-content: flex-end; }

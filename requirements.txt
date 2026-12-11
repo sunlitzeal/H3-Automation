@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+python-docx
+websockets
+requests
+pillow
+av
+numpy
