@@ -3,7 +3,7 @@ import { useApp } from "../App";
 
 export function Header() {
   const {
-    paneCollapsed, setPaneCollapsed, comfy, badge, access, setAccessDlgOpen,
+    paneCollapsed, setPaneCollapsed, comfy, badge, access, setAccessDlgOpen, classicMode,
   } = useApp();
 
   return (
@@ -28,6 +28,11 @@ export function Header() {
         <span className="sub">MiniMax H3 导演台</span>
       </div>
       <div className="header-right">
+        {access.director_split && <a className="mini-btn director-switch"
+          href={classicMode ? "/" : "/?mode=classic"}>
+          {classicMode ? "新版导演台" : "旧版导演台"}
+        </a>}
+        {access.script_generation && <a className="mini-btn script-entry" href="/?mode=script">独立出图</a>}
         {access.local ? (
           <button id="accessSettings" className="mini-btn" type="button"
                   onClick={() => setAccessDlgOpen(true)}>访问设置</button>

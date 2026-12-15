@@ -4,7 +4,14 @@ import os
 import re
 import shutil
 import tempfile
+from datetime import datetime
+from itertools import count
 from pathlib import Path
+from uuid import uuid4
+
+
+CLIP_NAME = re.compile(r"(\d{2,})(?:_v\d+)?\.mp4")
+BATCH_NAME = re.compile(r"\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}[+-]\d{4}_(?:历史整理_)?[a-f0-9]{12}")
 
 
 def output_video(root, record):
@@ -68,32 +75,59 @@ def stitched_video(output_root, record, final_folder):
     return output_video(output_root, {"filename": filename})
 
 
-def publish_clip(source, directory, number):
-    """Reuse the same content; reserve a versioned name for a different clip."""
-    for version in range(1, 10000):
-        name = f"{number}.mp4" if version == 1 else f"{number}_v{version}.mp4"
-        destination = directory / name
-        if destination.is_symlink():
+def same_clip(path, other):
+    return (other is not None and path.is_file() and not path.is_symlink()
+            and filecmp.cmp(path, other, shallow=False))
+
+
+def copy_clip(source, destination):
+    """Put a complete, verified copy at its destination in one replace."""
+    if destination.is_symlink() or (destination.exists() and not destination.is_file()):
+        raise ValueError(f"片段路径不是普通文件：{destination}")
+    if same_clip(destination, source):
+        return
+    with tempfile.NamedTemporaryFile(dir=destination.parent, suffix=".pending", delete=False) as temp:
+        staging = Path(temp.name)
+    try:
+        shutil.copyfile(source, staging)
+        if not same_clip(staging, source):
+            raise OSError(f"片段复制校验失败：{destination.name}")
+        os.replace(staging, destination)
+    finally:
+        staging.unlink(missing_ok=True)
+
+
+def archive_batch(directory, client=None):
+    """Use the time of the first archive, and reuse the same folder through recovery."""
+    root = directory / "归档"
+    if root.resolve() != root:
+        raise ValueError(f"归档目录必须位于片段目录内：{root}")
+    root.mkdir(exist_ok=True)
+    token = client.replace("-", "")[:12] if re.fullmatch(r"[0-9a-f-]{36}", client or "") else None
+    if token:
+        existing = [path for path in root.glob(f"*_{token}") if BATCH_NAME.fullmatch(path.name)]
+        if existing:
+            batch = sorted(existing)[0]
+            if batch.resolve() != batch or not batch.is_dir():
+                raise ValueError(f"归档批次目录无效：{batch}")
+            return batch
+    timestamp = datetime.now().astimezone().strftime("%Y-%m-%d_%H-%M-%S%z")
+    name = f"{timestamp}_{token}" if token else f"{timestamp}_历史整理_{uuid4().hex[:12]}"
+    batch = root / name
+    batch.mkdir()
+    return batch
+
+
+def archive_clip(source, batch, name):
+    """Keep an existing different file even if a batch encounters the name again."""
+    path = batch / name
+    for version in count(1):
+        candidate = path if version == 1 else batch / f"{path.stem}_v{version}.mp4"
+        if candidate.is_symlink():
             continue
-        if destination.exists():
-            if destination.is_file() and filecmp.cmp(source, destination, shallow=False):
-                return name
-            continue
-        with tempfile.NamedTemporaryFile(dir=directory, suffix=".pending", delete=False) as temp:
-            temporary_clip = Path(temp.name)
-        try:
-            shutil.copyfile(source, temporary_clip)
-            try:
-                if os.name == "nt":
-                    temporary_clip.rename(destination)
-                else:
-                    os.link(temporary_clip, destination)
-            except FileExistsError:
-                continue
-            return name
-        finally:
-            temporary_clip.unlink(missing_ok=True)
-    raise FileExistsError(f"片段 {number} 的版本号已用完")
+        if not candidate.exists() or same_clip(candidate, source):
+            copy_clip(source, candidate)
+            return candidate.name
 
 
 def sync_current_clips(store, pid, output_root):
@@ -106,27 +140,68 @@ def sync_current_clips(store, pid, output_root):
             return None
         state = store.get_state(pid, strict=True)
         blocks = state.get("blocks") or {}
-        pending_job = (state.get("run_checkpoint") or {}).get("pending") or {}
+        checkpoint = state.get("run_checkpoint") or {}
+        pending_job = checkpoint.get("pending") or {}
         registered = store.load_json(pid, "clip_exports.json", {})
         directory_media = registered.setdefault(str(folder), {})
         current = {}
+        batches = {}
+
+        def keep_previous(path, record, client=None):
+            if client not in batches:
+                batches[client] = archive_batch(folder, client)
+            batch = batches[client]
+            name = archive_clip(path, batch, path.name)
+            if record:
+                registered.setdefault(str(batch), {})[name] = record
+                store.save_json(pid, "clip_exports.json", registered)
+            store.log(pid, f"归档片段：{folder.name}/归档/{batch.name}/{name}")
+
+        legacy = {}
+        tracked = {}
+        for label, record in directory_media.items():
+            if match := CLIP_NAME.fullmatch(label):
+                tracked.setdefault(match[1], []).append(record)
+        for path in folder.iterdir():
+            match = CLIP_NAME.fullmatch(path.name)
+            if match and path.name != f"{match[1]}.mp4" and path.name in directory_media:
+                legacy.setdefault(match[1], []).append(path)
+
         for group in storyboard["groups"]:
             bid = group["id"]
             if not re.fullmatch(r"组\d{2,}", bid):
                 continue
             block = blocks.get(bid) or {}
-            if pending_job.get("block") == bid or block.get("status") in ("running", "sampling"):
+            if pending_job.get("block") == bid or block.get("status") != "done":
                 continue
             final = block.get("final") or {}
             source = output_video(output_root, final)
             if source is None:
                 continue
-            name = publish_clip(source, folder, bid[1:])
+            number = bid[1:]
+            name = f"{number}.mp4"
+            destination = folder / name
+            if destination.is_symlink() or (destination.exists() and not destination.is_file()):
+                raise ValueError(f"当前片段路径不是普通文件：{destination}")
+            if destination.is_file() and not same_clip(destination, source):
+                record = next((item for item in tracked.get(number, ())
+                               if same_clip(destination, output_video(output_root, item))), None)
+                keep_previous(destination, record, block.get("clip_batch_id") or checkpoint.get("client_id"))
+            copy_clip(source, destination)
             current[name] = final
             if directory_media.get(name) != final:
                 directory_media[name] = final
                 store.save_json(pid, "clip_exports.json", registered)
                 store.log(pid, f"块 {bid} 已同步片段：{folder.name}/{name}")
+            for prior in legacy.get(number, ()):
+                record = directory_media[prior.name]
+                if not same_clip(prior, output_video(output_root, record)):
+                    continue
+                if not same_clip(prior, source):
+                    keep_previous(prior, record)
+                prior.unlink()
+                del directory_media[prior.name]
+                store.save_json(pid, "clip_exports.json", registered)
         return folder, current
 
 
@@ -174,8 +249,10 @@ def project_videos(store, project_dir, output_root, pid):
     for directory, media in read("clip_exports.json", {}).items():
         folder = Path(directory)
         legacy_folder = folder.name == "当前-" + pid and folder.parent.name == "片段"
+        archived_batch = (skill_folder is not None and folder.parent == skill_folder / "归档"
+                          and BATCH_NAME.fullmatch(folder.name))
         if (not folder.is_absolute() or folder.resolve() != folder
-                or not (legacy_folder or folder == skill_folder)):
+                or not (legacy_folder or folder == skill_folder or archived_batch)):
             continue
         for name, record in media.items():
             path = folder / name

@@ -65,6 +65,17 @@ python main.py
 - 段间引导默认开；换镜硬切可在运行页取消勾选
 - seed / 宽高在运行页可改（默认 666 / 1280×736）
 
+## 剧本自动出图
+
+首页导演台的「导入剧本并自动配图」支持 `.docx`、`.md` 或 `.txt`。平台自动拆分镜、查找同类型且同名的素材，生成缺图并绑定到对应镜头。已有 H3 分镜直接使用挂图清单。找不到同名参考图的真实设备会生成并标注示意图，后续可替换成实拍。首页优先用 Flow，Flow 出图失败时可自动切到 Codex，最后由本机 ComfyUI 的 Z-Image 在视频任务空闲后接手。
+
+顶栏「独立出图」可以指定服务、重跑单张、比较版本或上传照片。新版和旧版导演台分别保存分镜项目与回收站。首页自动导入和独立出图创建的项目出现在新版；原有手动导入的项目通过旧版 `/?mode=classic` 查看。顶栏可随时切换，两个入口分别记住上次打开的项目。视频在各自的分镜墙里启动。
+
+- 默认使用已登录的 Antigravity CLI 分析剧本，调用本机 `flow-mcp` 生成原图。请保持 Flow MCP 专用 Chrome 登录。首页没有打开项目时，平台会创建素材项目。Flow 每次只生成一张图片，提交时积分上限设为 0。
+- 可选 Codex CLI 分析和 Codex 内置生图，使用该 CLI 的登录。Windows 优先查找已安装的 Codex 桌面包，也可以设置 `LIUCHENG_CODEX_EXE`。Antigravity CLI 路径可以用 `LIUCHENG_AGY_EXE` 指定。
+- 可选 Gemini API 分析和生图，服务进程读取 `GEMINI_API_KEY` 或 `GOOGLE_API_KEY`。OpenAI Images API 生图读取 `OPENAI_API_KEY`。密钥通过后台进程环境配置。
+- Flow 默认读取当前用户目录的 `flow-mcp/dist/index.js`，可用 `LIUCHENG_FLOW_ENTRY` 和 `LIUCHENG_NODE_EXE` 指定路径。独立的本机 Flow 控制端口默认为 `18789`，可用 `LIUCHENG_FLOW_PORT` 修改。
+
 ## CLI
 
 ```bat

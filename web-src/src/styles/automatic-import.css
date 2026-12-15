@@ -1,0 +1,30 @@
+.director-switch { color: inherit; text-decoration: none; white-space: nowrap; }
+
+.director-import-task {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px 16px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, #414039);
+  border-radius: 9px;
+  background: var(--panel, #201d19);
+  color: var(--text, #f1ece3);
+  font-size: 12px;
+}
+
+.director-import-task-compact { margin-top: 8px; padding: 8px; }
+.director-import-info, .director-import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; min-width: 0; }
+.director-import-info { flex: 1 1 auto; overflow-wrap: anywhere; }
+.director-import-task-compact .director-import-info { align-items: flex-start; flex-direction: column; width: 100%; }
+.director-import-info > span { color: var(--muted, #c2b8a9); }
+.director-import-info b { color: var(--accent, #efbd81); font-variant-numeric: tabular-nums; }
+.director-import-info .director-import-error { color: #f5ba9e; }
+.director-import-task progress { flex: 1 0 100px; height: 6px; max-width: 220px; accent-color: var(--accent, #efbd81); }
+.director-import-actions .mini-btn { text-decoration: none; white-space: nowrap; }
+
+@media (max-width: 640px) {
+  .director-import-task { gap: 8px; }
+  .director-import-task progress { flex-basis: 100%; max-width: none; }
+}

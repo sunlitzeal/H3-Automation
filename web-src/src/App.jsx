@@ -7,6 +7,8 @@ import { Header } from "./components/Header";
 import { ProjectPane } from "./components/ProjectPane";
 import { Detail } from "./components/Detail";
 import { AspectChoices, AssetDialog, AccessDialog, PickImage } from "./components/Dialogs";
+import { ScriptStudio } from "./components/ScriptStudio";
+import "./styles/automatic-import.css";
 
 const WORKFLOW_LABELS = {
   optimized: "一采 + 二采（全能优化版）",
@@ -15,6 +17,19 @@ const WORKFLOW_LABELS = {
 
 const AppCtx = createContext(null);
 export const useApp = () => useContext(AppCtx);
+const AUTO_API = "/api/script-generation/jobs";
+const CLASSIC = new URLSearchParams(location.search).get("mode") === "classic";
+
+const DIRECTOR = CLASSIC ? "classic" : "new";
+const LAST_PROJECT = "wall.lastProject." + DIRECTOR;
+function directorOptions(options) {
+  const headers = new Headers(options?.headers);
+  headers.set("X-Director-Mode", DIRECTOR);
+  return { ...options, headers };
+}
+const directorFetch = (url, options) => fetch(url, directorOptions(options));
+const directorRequest = (url, options) => assetRequest(url, directorOptions(options));
+
 
 function Inner() {
   const ui = useUI();
@@ -40,6 +55,9 @@ function Inner() {
   const [access, setAccess] = useState({ local: false, can_write: false, allow_remote: false });
   const [assetDlg, setAssetDlg] = useState(null);   // {file} | {pid}
   const [accessDlgOpen, setAccessDlgOpen] = useState(false);
+  const [importTasks, setImportTasks] = useState([]);
+  const automaticImport = !CLASSIC && access.automatic_script_import === true;
+  const importLabel = automaticImport ? "导入剧本并自动配图" : "导入分镜表";
 
   // ── refs（并发/轮询守卫）──
   const currentRef = useRef(null);
@@ -51,6 +69,7 @@ function Inner() {
   const inspectedRef = useRef(null);
   const sheetRef = useRef(false);
   const tmpRef = useRef({});   // 对话框内临时输入收集
+  const followImport = useRef(null);
   currentRef.current = current;
   segDataRef.current = segData;
   accessRef.current = access;
@@ -60,7 +79,7 @@ function Inner() {
   // ── ComfyUI 状态 ──
   const refreshComfy = async () => {
     try {
-      const r = await fetch("/api/comfy").then(r => r.json());
+      const r = await directorFetch("/api/comfy").then(r => r.json());
       if (r.queue) setComfy({ txt: `ComfyUI · ${r.queue.running}跑/${r.queue.pending}等`, cls: "ok" });
     } catch { setComfy({ txt: "ComfyUI 不可达", cls: "bad" }); }
   };
@@ -72,18 +91,22 @@ function Inner() {
 
   // 点击项目 / 圆点：同一项目不重复加载
   const loadProjectIfNeeded = pid => {
+    if (!CLASSIC) rememberImport(null);
     if (pid === currentRef.current?.id) return;
     loadProject(pid);
   };
 
   // ── 项目列表 ──
   const loadProjects = async (openInitial = false) => {
-    const r = await fetch("/api/projects").then(r => r.json());
+    const r = await directorFetch("/api/projects").then(r => r.json());
     setProjects(r.projects || []);
     if (openInitial && !currentRef.current && !pendingRef.current && (r.projects || []).length) {
       let recent;
-      try { recent = localStorage.getItem("wall.lastProject"); } catch {}
-      const first = r.projects.find(p => p.id === recent) || r.projects[0];
+      try {
+        recent = localStorage.getItem(LAST_PROJECT) || (CLASSIC && localStorage.getItem("wall.lastProject"));
+      } catch {}
+      const requested = new URLSearchParams(location.search).get("project");
+      const first = r.projects.find(p => p.id === requested) || r.projects.find(p => p.id === recent) || r.projects[0];
       await loadProject(first.id);
     }
   };
@@ -93,7 +116,7 @@ function Inner() {
     const buf = await f.arrayBuffer();
     setImporting(true);
     try {
-      const r = await fetch("/api/projects", {
+      const r = await directorFetch("/api/projects", {
         method: "POST",
         headers: { "X-Filename": encodeURIComponent(f.name), "X-Asset-Directory": encodeURIComponent(folder) },
         body: buf,
@@ -113,15 +136,83 @@ function Inner() {
     const f = e.target.files[0];
     if (!f) return;
     e.target.value = "";
+    if (importing || !accessRef.current.can_write) return;
+    if (automaticImport) {
+      setImporting(true);
+      try {
+        const query = new URLSearchParams({ filename: f.name, entry: "director" });
+        const job = await directorRequest(AUTO_API + "?" + query, { method: "POST", body: f });
+        rememberImport(job.id);
+        setImportTasks(tasks => [job, ...tasks.filter(item => item.id !== job.id)]);
+        toast("剧本已导入，开始自动准备分镜和素材");
+      } catch (error) {
+        toast(error.message);
+      } finally {
+        setImporting(false);
+      }
+      return;
+    }
     if (accessRef.current.local) { setAssetDlg({ file: f }); return; }
     try { await importScript(f); } catch (error) { toast(error.message); }
   };
+
+  function rememberImport(id) {
+    followImport.current = id;
+    try {
+      if (id) sessionStorage.setItem("director.pendingImport", id);
+      else sessionStorage.removeItem("director.pendingImport");
+    } catch {}
+  }
+
+  async function retryAutomaticImport(job) {
+    if (importing || !automaticImport) return;
+    setImporting(true);
+    try {
+      const result = await directorRequest(AUTO_API + "/" + encodeURIComponent(job.id) + "/rerun", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+      });
+      if (!result.project_id) rememberImport(result.id);
+      setImportTasks(tasks => tasks.map(task => task.id === job.id
+        ? { ...task, status: result.status, error: null, current_asset: null }
+        : task));
+    } catch (error) {
+      toast(error.message);
+    } finally { setImporting(false); }
+  }
+
+  useEffect(() => {
+    if (!automaticImport) return;
+    try { followImport.current = sessionStorage.getItem("director.pendingImport"); } catch {}
+    let cancelled = false;
+    let reading = false;
+    async function refreshImports() {
+      if (reading) return;
+      reading = true;
+      const pinned = followImport.current;
+      try {
+        const jobs = await directorRequest(AUTO_API + "?entry=director&summary=true");
+        if (cancelled || followImport.current !== pinned) return;
+        setImportTasks(jobs);
+        const job = jobs.find(item => item.id === pinned);
+        if (job?.project_id) {
+          rememberImport(null);
+          if (currentRef.current?.id !== job.project_id) await loadProject(job.project_id);
+          await loadProjects();
+        }
+      } catch {
+        // Assets continue on the server if the browser briefly loses its connection.
+      } finally { reading = false; }
+    }
+    refreshImports();
+    const timer = setInterval(refreshImports, 2000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [automaticImport]);
 
   const updateStoryboard = async (pid, file) => {
     if (!file || updatingStoryboard || !accessRef.current.can_write) return;
     setUpdatingStoryboard(true);
     try {
-      const response = await fetch(`/api/projects/${encodeURIComponent(pid)}/storyboard`, {
+      const response = await directorFetch(`/api/projects/${encodeURIComponent(pid)}/storyboard`, {
         method: "PUT",
         body: await file.arrayBuffer(),
       });
@@ -146,7 +237,7 @@ function Inner() {
     const cur = currentRef.current;
     if (!cur) return;
     const pid = cur.id;
-    const segments = await fetch(`/api/projects/${pid}/segments`).then(r => r.json()).catch(() => null);
+    const segments = await directorFetch(`/api/projects/${pid}/segments`).then(r => r.json()).catch(() => null);
     if (currentRef.current?.id === pid && Array.isArray(segments?.videos)) setSegData(segments);
   };
 
@@ -155,7 +246,7 @@ function Inner() {
     if (!cur) return;
     const id = cur.id;
     try {
-      const items = (await fetch(`/api/projects/${id}/stitch_history`).then(r => r.json())).items || [];
+      const items = (await directorFetch(`/api/projects/${id}/stitch_history`).then(r => r.json())).items || [];
       if (currentRef.current?.id === id) setStitchHist(items);
     } catch { if (currentRef.current?.id === id) setStitchHist([]); }
   };
@@ -174,7 +265,7 @@ function Inner() {
       setTab("board");
     }
     try {
-      const r = await fetch("/api/projects/" + encodeURIComponent(pid));
+      const r = await directorFetch("/api/projects/" + encodeURIComponent(pid));
       if (!r.ok) throw new Error("项目暂时无法读取");
       const project = await r.json();
       if (load !== loadRef.current) return;
@@ -196,7 +287,7 @@ function Inner() {
     if (load !== loadRef.current) return;
     pendingRef.current = null;
     setPendingPid(null);
-    try { localStorage.setItem("wall.lastProject", pid); } catch {}
+    try { localStorage.setItem(LAST_PROJECT, pid); } catch {}
   };
 
   // ── 轮询（对应原 schedulePoll）──
@@ -209,7 +300,7 @@ function Inner() {
       const load = loadRef.current;
       refreshComfy();
       try {
-        const state = await fetch("/api/projects/" + id).then(r => r.json());
+        const state = await directorFetch("/api/projects/" + id).then(r => r.json());
         if (currentRef.current?.id !== id || pendingRef.current || load !== loadRef.current) return;
         currentRef.current = state;
         setCurrent(state);
@@ -229,7 +320,7 @@ function Inner() {
   };
   const refreshAccess = async () => {
     try {
-      const r = await fetch("/api/access", { cache: "no-store" });
+      const r = await directorFetch("/api/access", { cache: "no-store" });
       if (!r.ok) throw Error();
       applyAccess(await r.json());
     } catch { applyAccess({ local: false, can_write: false, allow_remote: false }); }
@@ -242,7 +333,7 @@ function Inner() {
   }, []);
   const setAllowRemote = async enabled => {
     try {
-      const r = await fetch("/api/access", {
+      const r = await directorFetch("/api/access", {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ allow_remote: enabled }),
       });
@@ -382,6 +473,11 @@ function Inner() {
   const confirmGeneration = async ({ visibleIds = null, shotId = null, form = {} } = {}) => {
     const cur = currentRef.current;
     if (!cur || cur.running || !accessRef.current.can_write || (visibleIds && !selected.size)) return;
+    if (projectImport && ["queued", "planning", "generating"].includes(projectImport.status)
+        && projectImport.mounted < projectImport.total) {
+      toast("正在自动生成并挂载素材，请等待本轮配图完成");
+      return;
+    }
     const all = (segDataRef.current?.groups) || [];
     const targets = all.filter(g => shotId != null ? g.id === shotId
       : selected.size ? selected.has(g.id) : g.status !== "done");
@@ -396,7 +492,7 @@ function Inner() {
     let profiles = null, defProfile = "";
     if (h3) {
       try {
-        const cfg = await fetch("/api/config").then(r => {
+        const cfg = await directorFetch("/api/config").then(r => {
           if (!r.ok) throw new Error("无法读取工作流配置");
           return r.json();
         });
@@ -439,7 +535,7 @@ function Inner() {
     });
     if (!ok || currentRef.current?.id !== cur.id || currentRef.current.running || !accessRef.current.can_write) return;
     try {
-      const r = await fetch(`/api/projects/${cur.id}/run`, {
+      const r = await directorFetch(`/api/projects/${cur.id}/run`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ blocks, ...options }),
       });
@@ -455,7 +551,7 @@ function Inner() {
 
   const saveShotDuration = async (shotId, seconds) => {
     const pid = currentRef.current?.id;
-    const result = await assetRequest(`/api/projects/${pid}/segments/${encodeURIComponent(shotId)}/duration`, {
+    const result = await directorRequest(`/api/projects/${pid}/segments/${encodeURIComponent(shotId)}/duration`, {
       method: "PATCH", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ seconds }),
     });
@@ -474,7 +570,7 @@ function Inner() {
     }
     const blocks = selected.size ? [...selected] : all.filter(g => g.status !== "done").map(g => g.id);
     if (!blocks.length) { alert("没有待生成的镜头"); return; }
-    const r = await fetch(`/api/projects/${cur.id}/run`, {
+    const r = await directorFetch(`/api/projects/${cur.id}/run`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ blocks, ...form }),
     });
@@ -486,7 +582,7 @@ function Inner() {
     const project = currentRef.current;
     if (!project?.running || !accessRef.current.graceful_stop) return;
     try {
-      const response = await fetch(`/api/projects/${project.id}/stop`, { method: "POST" });
+      const response = await directorFetch(`/api/projects/${project.id}/stop`, { method: "POST" });
       if (!response.ok) throw new Error("停止请求未能保存，请重试");
       const result = await response.json();
       if (result.ok && currentRef.current?.id === project.id && currentRef.current.running) {
@@ -506,7 +602,7 @@ function Inner() {
     const target = selected.size ? ready.filter(g => selected.has(g.id)) : ready;
     const blocks = target.map(g => g.id);
     try {
-      const r = await fetch(`/api/projects/${cur.id}/stitch`, {
+      const r = await directorFetch(`/api/projects/${cur.id}/stitch`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ blocks }),
       });
@@ -536,7 +632,7 @@ function Inner() {
     if (!choice) return;
     const purge = moveVideos ? 1 : 0;
     try {
-      const r = await fetch(`/api/projects/${pid}?purge_videos=${purge}`, { method: "DELETE" });
+      const r = await directorFetch(`/api/projects/${pid}?purge_videos=${purge}`, { method: "DELETE" });
       const j = await r.json();
       if (!r.ok) throw new Error(j.detail || r.status);
       if (currentRef.current?.id === pid) {
@@ -550,7 +646,7 @@ function Inner() {
   };
 
   const openTrash = async () => {
-    const r = await fetch("/api/trash").then(r => r.json());
+    const r = await directorFetch("/api/trash").then(r => r.json());
     const items = r.items || [];
     dialog({
       title: "回收站",
@@ -580,7 +676,7 @@ function Inner() {
   };
   const restoreTrash = async tid => {
     try {
-      const r = await fetch(`/api/trash/${tid}/restore`, { method: "POST" });
+      const r = await directorFetch(`/api/trash/${tid}/restore`, { method: "POST" });
       const j = await r.json();
       if (!r.ok) throw new Error(j.detail || r.status);
       toast(`已恢复${j.videos_restored ? "（含 " + j.videos_restored + " 个视频）" : ""}`);
@@ -596,7 +692,7 @@ function Inner() {
     });
     if (!ok) return;
     try {
-      const r = await fetch(`/api/trash/${tid}`, { method: "DELETE" });
+      const r = await directorFetch(`/api/trash/${tid}`, { method: "DELETE" });
       if (!r.ok) throw new Error((await r.json()).detail);
       toast("已永久删除");
       closeModal();
@@ -606,12 +702,12 @@ function Inner() {
   const emptyTrash = async () => {
     const ok = await dialog({
       title: "清空回收站",
-      body: <p className="warn">回收站内所有项目及视频都会被永久删除，不可撤销。</p>,
+      body: <p className="warn">当前导演台回收站内的项目及视频会被永久删除，不可撤销。</p>,
       buttons: [{ label: "取消", value: null }, { label: "清空", value: 1, primary: true }],
     });
     if (!ok) return;
     try {
-      const r = await fetch("/api/trash/empty", { method: "POST" });
+      const r = await directorFetch("/api/trash/empty", { method: "POST" });
       const result = await r.json();
       if (!r.ok) throw new Error(result.detail || r.status);
       const count = result.video_count == null ? "" : `，含 ${result.video_count} 个视频`;
@@ -628,7 +724,7 @@ function Inner() {
   // ── 槽位图片 ──
   const applySlotImage = async (c, file) => {
     try {
-      const r = await fetch(`/api/projects/${currentRef.current.id}/slot`, {
+      const r = await directorFetch(`/api/projects/${currentRef.current.id}/slot`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ group: c.gid, slot: c.slot, file }),
       });
@@ -641,7 +737,7 @@ function Inner() {
   };
   const clearSlotImage = async c => {
     try {
-      const r = await fetch(`/api/projects/${currentRef.current.id}/slot`, {
+      const r = await directorFetch(`/api/projects/${currentRef.current.id}/slot`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ group: c.gid, slot: c.slot, file: null }),
       });
@@ -661,7 +757,7 @@ function Inner() {
     }
     let assets;
     try {
-      assets = (await assetRequest("/api/assets/all?pid=" + encodeURIComponent(currentRef.current.id))).assets;
+      assets = (await directorRequest("/api/assets/all?pid=" + encodeURIComponent(currentRef.current.id))).assets;
     } catch (error) { toast(error.message); return; }
     const groups = {};
     assets.forEach(a => { (groups[a.folder_type] = groups[a.folder_type] || []).push(a); });
@@ -678,7 +774,7 @@ function Inner() {
   const saveAssetDialog = async (target, path) => {
     if (target.file) await importScript(target.file, path);
     else {
-      await assetRequest("/api/projects/" + encodeURIComponent(target.pid) + "/asset-directory", {
+      await directorRequest("/api/projects/" + encodeURIComponent(target.pid) + "/asset-directory", {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ asset_main_dir: path }),
       });
@@ -694,11 +790,12 @@ function Inner() {
   }, []);
 
   const badge = access.local ? "" : access.can_write ? "局域网 · 可操作" : "局域网 · 只读";
+  const projectImport = automaticImport ? importTasks.find(item => item.project_id === current?.id) : null;
 
   const ctx = {
     projects, current, segData, selected, collapsed, pendingPid, tab,
     paneCollapsed, comfy, stitchHist, importing, inspectedId, sheetOpen,
-    access, badge,
+    access, badge, automaticImport, importLabel, importTasks, projectImport, classicMode: CLASSIC, retryAutomaticImport,
     setTab, setPaneCollapsed, setSheetOpen, setInspectedId, setSelected,
     onFilePicked, importScript, updatingStoryboard, updateStoryboard,
     thumbUrl, refreshComfy, loadProjectIfNeeded,
@@ -723,16 +820,17 @@ function Inner() {
         <section id="empty" className={"empty" + (current ? " hidden" : "")}>
           <div className="empty-content">
             <div className="film-frame" aria-hidden="true"><span></span></div>
-            <h1>从分镜表开始</h1>
-            <p>导入分镜表，按视频查看镜头、提示词和参考图。</p>
-            <button type="button" className="primary lg"
-                    onClick={() => document.getElementById("fileInput")?.click()}>导入分镜表</button>
+            <h1>{automaticImport ? "从剧本开始" : "从分镜表开始"}</h1>
+            <p>{automaticImport ? "导入剧本后，平台自动拆分镜、生成缺少的素材并挂图。" :
+              "导入分镜表，按视频查看镜头、提示词和参考图。"}</p>
+            <button type="button" className="primary lg" disabled={importing}
+                    onClick={() => document.getElementById("fileInput")?.click()}>{importLabel}</button>
             <p className="hint dim sm">支持 .md / .txt / .docx</p>
-            <details className="import-format">
+            {!automaticImport && <details className="import-format">
               <summary>查看分镜表格式</summary>
               <code>## 组01A 视频01·镜头1（描述）｜8.0 秒</code>
               <code>## 挂图**：槽1=值班室、槽2=李振三视图</code>
-            </details>
+            </details>}
           </div>
         </section>
       </main>
@@ -744,6 +842,9 @@ function Inner() {
 }
 
 export default function App() {
+  if (new URLSearchParams(location.search).get("mode") === "script") {
+    return <ScriptStudio />;
+  }
   return (
     <UIProvider>
       <Inner />

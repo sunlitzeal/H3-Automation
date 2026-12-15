@@ -27,6 +27,7 @@ from .pipeline import Pipeline
 from .project import ProjectStore
 from .project_media import skill_video_folder, stitched_video
 from .runner import ComfyClient
+from .script_generation import ScriptJobs, script_router
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IMG_THUMB_SIZE = (200, 200)
@@ -58,6 +59,8 @@ def create_app() -> FastAPI:
     pipeline = Pipeline(ROOT, store, config)
     client = ComfyClient(config["comfyui_api"], cache_dir=ROOT)
     app = FastAPI(title="剧本流水线")
+    script_jobs = ScriptJobs(store, pipeline, config)
+    app.include_router(script_router(script_jobs))
     app.state.lan_interface = None
     app.state.lan_bind = None
     app.state.lan_refresh = None
@@ -86,9 +89,11 @@ def create_app() -> FastAPI:
             if store.load_json(pid, "asset_directory.json"):
                 pipeline.sync_clips(pid)
         pipeline.resume_interrupted()
+        script_jobs.restore()
 
     @app.on_event("shutdown")
     async def stop_lan_monitor():
+        script_jobs.close()
         if task := app.state.lan_refresh:
             task.cancel()
             with suppress(asyncio.CancelledError):
@@ -116,7 +121,7 @@ def create_app() -> FastAPI:
         req.state.local = local
         route = req.url.path.rstrip("/")
         if not local and access.get("allow_remote") is not True and (
-                route.startswith("/api/assets") or route in {"/api/trash", "/api/config"}):
+                route.startswith(("/api/assets", "/api/script-generation")) or route in {"/api/trash", "/api/config"}):
             return denied("此操作需要编辑权限")
         write = req.method not in {"GET", "HEAD", "OPTIONS"}
         if write:
@@ -129,6 +134,22 @@ def create_app() -> FastAPI:
         if any(part in {".", ".."} or "\\" in part or ":" in part
                for part in req.url.path.split("/")):
             return denied("路径无效")
+        director = req.headers.get("X-Director-Mode")
+        if director not in (None, "new", "classic"):
+            return JSONResponse({"detail": "导演台类型无效"}, status_code=422)
+        req.state.director = director
+        if director and route.startswith("/api/projects/"):
+            pid = route.split("/")[3]
+            if store.project_director(pid) != director:
+                return JSONResponse({"detail": "此项目未在当前导演台中建立"}, status_code=404)
+        if director and route.startswith("/api/trash/") and route != "/api/trash/empty":
+            tid = route.split("/")[3]
+            try:
+                owner = store.trash_director(tid)
+            except (OSError, ValueError):
+                owner = None
+            if owner != director:
+                return JSONResponse({"detail": "此条目不在当前导演台的回收站中"}, status_code=404)
         response = await call_next(req)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
@@ -138,10 +159,12 @@ def create_app() -> FastAPI:
     async def access_state(req: Request):
         enabled = access.get("allow_remote") is True
         state = {"local": req.state.local, "allow_remote": enabled,
-                 "can_write": req.state.local or enabled}
+                 "can_write": req.state.local or enabled, "director_split": True}
         if state["can_write"]:
             state["aspect_presets"] = PRESETS
             state["graceful_stop"] = True
+            state["script_generation"] = True
+            state["automatic_script_import"] = True
         if req.state.local:
             interface = app.state.lan_interface
             state["lan_url"] = f"http://{interface.ip}:{req.scope['server'][1]}/" if interface else None
@@ -361,8 +384,8 @@ def create_app() -> FastAPI:
 
     # ── 项目 ──
     @app.get("/api/projects")
-    def list_projects():
-        return {"projects": store.list_projects()}
+    def list_projects(req: Request):
+        return {"projects": store.list_projects(req.state.director)}
 
     @app.post("/api/projects")
     async def create_project(req: Request):
@@ -384,8 +407,9 @@ def create_app() -> FastAPI:
         filename = re.sub(r'[\\/:*?"<>|]', "_", filename)
         if not os.path.splitext(filename)[1]:
             filename += ".txt"
-        os.makedirs(os.path.join(ROOT, "projects", "_incoming"), exist_ok=True)
-        tmp = os.path.join(ROOT, "projects", "_incoming", filename)
+        incoming = os.path.join(ROOT, "projects", "_incoming", req.state.director or "classic")
+        os.makedirs(incoming, exist_ok=True)
+        tmp = os.path.join(incoming, filename)
         with open(tmp, "wb") as f:
             f.write(raw)
 
@@ -408,7 +432,7 @@ def create_app() -> FastAPI:
                 analysis = {"error": str(e)}
 
         try:
-            proj = store.create(tmp, parse_script, binding)
+            proj = store.create(tmp, parse_script, binding, director=req.state.director or "classic")
         except Exception as e:
             raise HTTPException(400, "解析失败: %s" % e)
         pid = proj["id"]
@@ -457,8 +481,8 @@ def create_app() -> FastAPI:
         return {"ok": True, **info}
 
     @app.get("/api/trash")
-    def list_trash():
-        return {"items": store.list_trash()}
+    def list_trash(req: Request):
+        return {"items": store.list_trash(req.state.director)}
 
     @app.get("/api/projects/{pid}/analysis")
     def get_analysis(pid: str):
@@ -510,8 +534,8 @@ def create_app() -> FastAPI:
             raise HTTPException(400, str(e))
 
     @app.post("/api/trash/empty")
-    def empty_trash():
-        result = store.empty_trash()
+    def empty_trash(req: Request):
+        result = store.empty_trash(req.state.director)
         return {"ok": not result["failed"], **result}
 
     @app.get("/api/assets/list")
@@ -757,6 +781,8 @@ def create_app() -> FastAPI:
             raise HTTPException(404)
         if pipeline.is_running(pid):
             raise HTTPException(409, "已在运行")
+        if script_jobs.is_preparing(pid):
+            raise HTTPException(409, "正在自动生成并挂载素材，请等待本轮出图完成")
         aspect = body.get("aspect_ratio", "")
         if not isinstance(aspect, str) or (aspect and aspect not in PRESETS):
             raise HTTPException(422, "请选择支持的视频画幅")

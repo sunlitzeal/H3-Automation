@@ -1,12 +1,13 @@
 /* 项目侧栏 + 折叠后的图标条（含右侧小圆点） */
 import { useApp } from "../App";
 import { stLabel } from "../api";
+import { ImportTask } from "./ImportTask";
 
 export function ProjectPane() {
   const {
     projects, current, pendingPid, segData, importing,
     onFilePicked, askDelete, loadProjectIfNeeded, openTrash,
-    paneCollapsed, setPaneCollapsed, access,
+    paneCollapsed, setPaneCollapsed, access, automaticImport, importLabel, importTasks,
   } = useApp();
 
   const act = pendingPid || (current && current.id);
@@ -37,11 +38,13 @@ export function ProjectPane() {
         </div>
         <label className="upload" id="uploadBox" style={importing ? { opacity: 0.5 } : undefined}>
           <input type="file" id="fileInput" className="sr-only" accept=".md,.txt,.docx"
-                 aria-label="导入分镜表文件" onChange={onFilePicked} />
+                 aria-label={importLabel} disabled={!access.can_write || importing} onChange={onFilePicked} />
           {importing
-            ? <div>解析中…</div>
-            : <div>＋ 导入分镜表<br/><small>支持 .md / .txt / .docx</small></div>}
+            ? <div>正在提交…</div>
+            : <div>＋ {importLabel}<br/><small>支持 .md / .txt / .docx</small></div>}
         </label>
+        {automaticImport && importTasks.filter(task => !task.project_id).map(task =>
+          <ImportTask key={task.id} task={task} compact />)}
         <ul id="projectList" className="project-list" role="list">
           {projects.map(p => {
             const shotsTxt = p.id === current?.id && segData?.groups
@@ -70,7 +73,7 @@ export function ProjectPane() {
                   strokeLinecap="round" strokeLinejoin="round"/>
           </svg>
         </button>
-        <label className="rail-btn" htmlFor="fileInput" title="导入分镜表">
+        <label className="rail-btn" htmlFor="fileInput" title={importLabel}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="1.8"
                   strokeLinecap="round"/>

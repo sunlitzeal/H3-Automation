@@ -23,6 +23,7 @@ class ProjectStore:
         os.makedirs(os.path.join(root, "_thumbs"), exist_ok=True)
         self._locks: dict[str, threading.RLock] = {}
         self._gl = threading.Lock()
+        self.generated_project_ids: set[str] = set()
 
     def _lock(self, pid: str) -> threading.RLock:
         with self._gl:
@@ -44,19 +45,28 @@ class ProjectStore:
             return defaults
         return {**defaults, **binding, "project_assets": True}
 
-    def create(self, script_path: str, parser, asset_binding=None) -> dict:
+    def project_director(self, pid: str, directory: Path | None = None) -> str:
+        folder = directory if directory is not None else Path(self.root, pid)
+        if ((folder / "director.new").is_file() or (folder / "automatic_import.json").is_file()
+                or pid in self.generated_project_ids):
+            return "new"
+        return "classic"
+
+    def create(self, script_path: str, parser, asset_binding=None, *, director: str = "classic") -> dict:
         pid = time.strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:6]
         os.makedirs(self._path(pid, ""), exist_ok=True)
         shutil_copy(script_path, self._path(pid, "script" + os.path.splitext(script_path)[1]))
         storyboard = parser(script_path)
         if asset_binding is not None:
             self.save_json(pid, "asset_directory.json", asset_binding)
-        self.save_json(pid, "storyboard.json", storyboard)
+        if director == "new":
+            Path(self._path(pid, "director.new")).touch()
         self.save_json(pid, "matches.json", {"overrides": {}})
         self.save_json(pid, "state.json", {
             "status": "idle", "current_block": None, "blocks": {}, "log": [],
             "created": time.time(), "settings": {},
         })
+        self.save_json(pid, "storyboard.json", storyboard)
         return {"id": pid, "storyboard": storyboard}
 
     def replace_storyboard(self, pid: str, raw: bytes, **documents) -> None:
@@ -88,11 +98,11 @@ class ProjectStore:
                         (root / name).unlink()
                 raise
 
-    def list_projects(self) -> list[dict]:
+    def list_projects(self, director: str | None = None) -> list[dict]:
         out = []
         for d in sorted(os.listdir(self.root)):
             p = self._path(d, "storyboard.json")
-            if os.path.isfile(p):
+            if os.path.isfile(p) and (director is None or self.project_director(d) == director):
                 sb = self.load_json(d, "storyboard.json")
                 st = self.get_state(d)
                 out.append({
@@ -207,6 +217,7 @@ class ProjectStore:
             tid = time.strftime("%Y%m%d_%H%M%S") + "_" + pid.split("_")[-1] + "_" + uuid.uuid4().hex[:6]
             dst = Path(self._trash_entry(tid))
             title = (self.load_json(pid, "storyboard.json") or {}).get("title", pid)
+            director = self.project_director(pid)
             out_dir = self._read_json(str(Path(self.root).parent / "config.json"), {}).get("output_dir")
             videos = set()
             if purge_videos:
@@ -233,6 +244,7 @@ class ProjectStore:
                     "deleted_at_str": time.strftime("%Y-%m-%d %H:%M:%S"),
                     "video_count": len(moved), "video_locations": moved,
                     "purge_videos": bool(purge_videos),
+                    "director": director,
                 }
                 self._write_json(str(dst / "meta.json"), meta)
             except Exception:
@@ -245,7 +257,15 @@ class ProjectStore:
                 raise
             return {"tid": tid, "video_count": len(moved), "title": title}
 
-    def list_trash(self) -> list[dict]:
+    def trash_director(self, tid: str, meta: dict | None = None) -> str | None:
+        entry = Path(self._trash_entry(tid))
+        if meta is None:
+            meta = self._read_json(str(entry / "meta.json"), {})
+        if not meta.get("pid"):
+            return None
+        return meta.get("director") or self.project_director(meta["pid"], entry / "project")
+
+    def list_trash(self, director: str | None = None) -> list[dict]:
         root = self._trash_root()
         out = []
         for tid in sorted(os.listdir(root), reverse=True):
@@ -253,7 +273,9 @@ class ProjectStore:
             if os.path.isfile(mp):
                 try:
                     with open(mp, encoding="utf-8") as f:
-                        out.append(json.load(f))
+                        meta = json.load(f)
+                    if director is None or self.trash_director(tid, meta) == director:
+                        out.append(meta)
                 except Exception:
                     pass
         return out
@@ -328,7 +350,7 @@ class ProjectStore:
             dst.rmdir()
         return {"tid": tid, "purged": True, "video_count": video_count}
 
-    def empty_trash(self) -> dict:
+    def empty_trash(self, director: str | None = None) -> dict:
         """清空回收站。"""
         purged = videos = 0
         failed = []
@@ -336,6 +358,8 @@ class ProjectStore:
             if not entry.is_dir() or entry.is_symlink():
                 continue
             try:
+                if director is not None and self.trash_director(entry.name) != director:
+                    continue
                 result = self.purge_trash(entry.name)
             except (OSError, ValueError, RuntimeError) as error:
                 failed.append({"tid": entry.name, "reason": str(error)})

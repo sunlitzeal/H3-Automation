@@ -4,6 +4,7 @@ import { useApp } from "../App";
 import { BoardWall } from "./BoardWall";
 import { GenPanel } from "./GenPanel";
 import { ExportPanel } from "./ExportPanel";
+import { ImportTask } from "./ImportTask";
 
 const TABS = [
   { id: "board", label: "分镜墙" },
@@ -12,7 +13,7 @@ const TABS = [
 ];
 
 export function Detail() {
-  const { current, tab, setTab, access, setAssetDlg, updatingStoryboard, updateStoryboard } = useApp();
+  const { current, tab, setTab, access, setAssetDlg, updatingStoryboard, updateStoryboard, projectImport } = useApp();
   const storyboardInput = useRef(null);
 
   const onTabKey = e => {
@@ -49,6 +50,7 @@ export function Detail() {
         ) : null}
         <div id="projMeta" className="meta"></div>
       </div>
+      {projectImport && <ImportTask key={projectImport.id} task={projectImport} />}
 
       <nav className="tabs" role="tablist" aria-label="视图切换">
         {TABS.map(t => (

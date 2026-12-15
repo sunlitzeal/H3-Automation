@@ -639,6 +639,7 @@ class Pipeline:
                             "progress": {"value": 1, "max": 1, "pct": 100},
                             "outputs": v, "final": f, "qc": q, "archive": None,
                             "finished": time.time(),
+                            "clip_batch_id": (st.get("run_checkpoint") or {}).get("client_id"),
                         })
                     self.store.update_state(pid, m2)
                     fn = (final or {}).get("filename", "?")
