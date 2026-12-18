@@ -15,7 +15,12 @@ export function ExportPanel() {
   const all = (segData && segData.groups) || [];
   const ready = all.filter(g => g.status === "done" || g.status === "qc_failed");
   const target = selected.size ? ready.filter(g => selected.has(g.id)) : ready;
-  const totalSec = target.reduce((a, g) => a + (g.seconds || 0), 0);
+  const original = current.audio && current.audio.mode !== "reference";
+  const seconds = g => {
+    const r = original && current.audio.ranges[g.id];
+    return r ? (r.end - r.start) / 24 : (g.seconds || 0);
+  };
+  const totalSec = target.reduce((a, g) => a + seconds(g), 0);
   const first = stitchHist[0];
   const cur = stitchHist[Math.min(histIdx, Math.max(0, stitchHist.length - 1))];
 
@@ -41,6 +46,7 @@ export function ExportPanel() {
     <div className="export-layout">
       <div className="export-main">
         <h3>合成成片</h3>
+        {original && <p className="dim sm">按所选分组取原声 · {current.audio.name}</p>}
         <p className="dim sm">{access.can_write ? "将按镜头顺序拼接" : "可用于合成的片段共"}
           <b>{target.length}</b> 个，预计 <b>{totalSec.toFixed(1)}</b> 秒。</p>
         <div className="export-list">
@@ -49,7 +55,7 @@ export function ExportPanel() {
               <span className="exp-idx">{i + 1}</span>
               <span className="exp-id">{g.id}</span>
               <span className="exp-title">{g.desc || g.title || ""}</span>
-              <span className="exp-sec">{g.seconds}s</span>
+              <span className="exp-sec">{seconds(g).toFixed(3)}s</span>
               <span className={g.qc?.ok ? "ok" : g.qc?.ok === false ? "err" : "dim"}>
                 {g.qc?.ok ? "✓" : g.qc?.ok === false ? "✗" : "—"}</span>
             </div>

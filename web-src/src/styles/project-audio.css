@@ -1,0 +1,18 @@
+.project-audio {display:grid;grid-template-columns:minmax(280px, 0.9fr) minmax(340px,1.2fr);gap:24px;line-height:1.65}
+.project-audio section {min-width:0;padding:20px;border:1px solid var(--border-default);border-radius:var(--r-lg);background:var(--bg-elevated);align-self:start}
+.project-audio h3 {margin:0 0 8px}
+.project-audio p {margin:8px 0;overflow-wrap:anywhere}
+.project-audio audio {width:100%;margin:10px 0 0;height:44px}
+.project-audio select,.project-audio button:not(.primary) {border:1px solid var(--border-default);background:var(--gray-800);color:var(--fg-primary);border-radius:8px;padding:6px 10px}
+.project-audio button:not(.primary):hover {border-color:var(--accent);color:var(--accent)}
+.project-audio button:disabled {opacity:.55}
+.audio-controls,.audio-file {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:16px 0 6px}
+.audio-file strong {overflow-wrap:anywhere}
+.audio-file span,.audio-cues small {font-variant-numeric:tabular-nums;color:var(--accent)}
+.audio-cues>div {display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--border-default)}
+.audio-cues span {flex:1 1 108px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.audio-cues small {font-size:13px}
+#tab-audio {overflow:auto}
+#detail .tabs {overflow-x:auto;flex-shrink:0}
+#detail .tab {white-space:nowrap}
+@media(max-width:1080px){.project-audio{grid-template-columns:minmax(0,1fr);gap:14px}.project-audio section{padding:14px}}

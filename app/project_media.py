@@ -7,7 +7,7 @@ import tempfile
 from datetime import datetime
 from itertools import count
 from pathlib import Path
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 
 CLIP_NAME = re.compile(r"(\d{2,})(?:_v\d+)?\.mp4")
@@ -166,6 +166,25 @@ def sync_current_clips(store, pid, output_root):
             match = CLIP_NAME.fullmatch(path.name)
             if match and path.name != f"{match[1]}.mp4" and path.name in directory_media:
                 legacy.setdefault(match[1], []).append(path)
+
+        # Only retire exports owned by this project. A surviving group may
+        # still be waiting for a rerun, so eligibility depends on the storyboard.
+        group_ids = {group["id"] for group in storyboard["groups"]}
+        retirement_batch = None
+        for name, record in list(directory_media.items()):
+            match = CLIP_NAME.fullmatch(name)
+            if not match or f"组{match[1]}" in group_ids:
+                continue
+            path = folder / name
+            if not same_clip(path, output_video(output_root, record)):
+                continue
+            if retirement_batch is None:
+                revision = ",".join(sorted(group_ids))
+                retirement_batch = str(uuid5(NAMESPACE_URL, f"liucheng:removed:{pid}:{folder}:{revision}"))
+            keep_previous(path, record, retirement_batch)
+            path.unlink()
+            del directory_media[name]
+            store.save_json(pid, "clip_exports.json", registered)
 
         for group in storyboard["groups"]:
             bid = group["id"]

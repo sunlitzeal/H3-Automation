@@ -5,9 +5,11 @@ import { BoardWall } from "./BoardWall";
 import { GenPanel } from "./GenPanel";
 import { ExportPanel } from "./ExportPanel";
 import { ImportTask } from "./ImportTask";
+import { ProjectAudio } from "./ProjectAudio";
 
 const TABS = [
   { id: "board", label: "分镜墙" },
+  { id: "audio", label: "导入音频" },
   { id: "gen", label: "生成进度" },
   { id: "export", label: "合成导出" },
 ];
@@ -53,13 +55,13 @@ export function Detail() {
       {projectImport && <ImportTask key={projectImport.id} task={projectImport} />}
 
       <nav className="tabs" role="tablist" aria-label="视图切换">
-        {TABS.map(t => (
+        {TABS.filter(t => t.id !== "audio" || access.can_write).map(t => (
           <button key={t.id} id={"view-" + t.id} data-tab={t.id}
                   className={"tab" + (tab === t.id ? " active" : "")}
                   role="tab" aria-selected={tab === t.id}
                   aria-controls={"tab-" + t.id} tabIndex={tab === t.id ? 0 : -1}
                   onClick={() => setTab(t.id)} onKeyDown={onTabKey}>
-            {t.label}
+            {t.id === "audio" && current?.audio ? "项目音频" : t.label}
           </button>
         ))}
       </nav>
@@ -68,6 +70,10 @@ export function Detail() {
            role="tabpanel" aria-labelledby="view-board">
         {current ? <BoardWall /> : null}
       </div>
+      {current && access.can_write && tab === "audio" &&
+        <div id="tab-audio" className="tabbody" role="tabpanel" aria-labelledby="view-audio">
+          <ProjectAudio key={current.id} />
+        </div>}
       <div id="tab-gen" className={"tabbody" + (tab === "gen" ? "" : " hidden")}
            role="tabpanel" aria-labelledby="view-gen">
         {current ? <GenPanel /> : null}

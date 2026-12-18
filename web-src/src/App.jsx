@@ -6,6 +6,7 @@ import { Background } from "./Background";
 import { Header } from "./components/Header";
 import { ProjectPane } from "./components/ProjectPane";
 import { Detail } from "./components/Detail";
+import { audioModes } from "./components/ProjectAudio";
 import { AspectChoices, AssetDialog, AccessDialog, PickImage } from "./components/Dialogs";
 import { ScriptStudio } from "./components/ScriptStudio";
 import "./styles/automatic-import.css";
@@ -262,7 +263,8 @@ function Inner() {
       setSelected(new Set());
       setCollapsed(new Set());
       setInspectedId(null);
-      setTab("board");
+      const query = new URLSearchParams(location.search);
+      setTab(!currentRef.current && query.get("project") === pid && query.get("tab") === "audio" ? "audio" : "board");
     }
     try {
       const r = await directorFetch("/api/projects/" + encodeURIComponent(pid));
@@ -314,6 +316,7 @@ function Inner() {
 
   // ── 访问权限（对应原 access.js）──
   const applyAccess = state => {
+    if (!state.can_write) setTab(t => t === "audio" ? "board" : t);
     document.body.dataset.access = state.can_write ? "edit" : "view";
     setAccess(state);
     if (!state.local) setAccessDlgOpen(false);
@@ -510,6 +513,7 @@ function Inner() {
       title: rerun ? "确认重新生成" : "开始生成",
       body: (<>
         <p>将生成 <b>{blocks.length}</b> 个镜头：</p>
+        {cur.audio && <p>项目音频 · {cur.audio.name} · {audioModes[cur.audio.mode]}</p>}
         {rerun && <p>已完成的 <b>{completed.join("、")}</b> 将使用当前素材重新生成。</p>}
         {outside > 0 && <p>其中有 <b>{outside}</b> 个已勾选镜头位于当前筛选之外。</p>}
         <p className="dim sm" style={{ maxHeight: "26vh", overflow: "auto", lineHeight: 1.7 }}>{blocks.join("、")}</p>
@@ -592,6 +596,18 @@ function Inner() {
     } catch (error) {
       toast(error.message);
     }
+  };
+
+  const saveAudio = async (pid, method, mode, file) => {
+    const suffix = mode ? "?mode=" + encodeURIComponent(mode) : "";
+    const result = await directorRequest("/api/projects/" + encodeURIComponent(pid) + "/audio" + suffix, {
+      method, body: file,
+      headers: file ? { "X-Filename": encodeURIComponent(file.name), "Content-Type": "application/octet-stream" } : {},
+    });
+    if (pid !== currentRef.current?.id || pendingRef.current) return;
+    const project = { ...currentRef.current, audio: result.audio };
+    currentRef.current = project;
+    setCurrent(project);
   };
 
   // ── 合成 ──
@@ -802,7 +818,7 @@ function Inner() {
     showShot, closeInspector,
     toggleSel, selectAll, selectNone, selectPending,
     toggleGroup, toggleWallGroups,
-    runFromBoard, runProject, stopProject, stitchNow, saveShotDuration,
+    runFromBoard, runProject, stopProject, stitchNow, saveShotDuration, saveAudio,
     askDelete, openTrash, restoreTrash, purgeTrash, emptyTrash,
     zoomImg, playGroup, playSegFull, openFinalFull, pickImage,
     saveAssetDialog, setAssetDlg, setAccessDlgOpen,

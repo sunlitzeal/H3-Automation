@@ -18,6 +18,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from .aspect import PRESETS
+from . import audio_routes, project_audio
 
 from .lan import detect_interface
 from .matcher import AssetMatcher, load_global_map, match_storyboard, scan_assets
@@ -289,6 +290,9 @@ def create_app() -> FastAPI:
             raise HTTPException(404, "项目不存在")
         return store.asset_config(pid, config)
 
+    audio_routes.register(app, store, pipeline, asset_config,
+                          lambda req: req.state.local or access.get("allow_remote") is True)
+
     @app.get("/api/config")
     def get_config(req: Request):
         if not req.state.local:
@@ -556,6 +560,8 @@ def create_app() -> FastAPI:
         checkpoint = state.pop("run_checkpoint", None) or {}
         return {
             "id": pid, "storyboard": sb,
+            "audio": audio_routes.audio_status(store, pid, sb)
+                     if req.state.local or access.get("allow_remote") is True else None,
             "asset_directory": (store.load_json(pid, "asset_directory.json", {}).get("asset_main_dir")
                                 if req.state.local else None),
             "asset_revision": store.asset_revision(pid),
@@ -783,6 +789,10 @@ def create_app() -> FastAPI:
             raise HTTPException(409, "已在运行")
         if script_jobs.is_preparing(pid):
             raise HTTPException(409, "正在自动生成并挂载素材，请等待本轮出图完成")
+        try:
+            project_audio.current(store, pid, store.load_json(pid, "storyboard.json"))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
         aspect = body.get("aspect_ratio", "")
         if not isinstance(aspect, str) or (aspect and aspect not in PRESETS):
             raise HTTPException(422, "请选择支持的视频画幅")
@@ -833,7 +843,7 @@ def create_app() -> FastAPI:
         except Exception:
             pass
         try:
-            out_path = pipeline.stitch(pid, body.get("blocks"))
+            out_path = await asyncio.to_thread(pipeline.stitch, pid, body.get("blocks"))
             # 记录合成历史
             hist = store.load_json(pid, "stitch_history.json", []) or []
             import time as _t

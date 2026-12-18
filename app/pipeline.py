@@ -16,6 +16,7 @@ import requests
 
 from .comfy_watchdog import ComfyWatchdog
 from .aspect import PRESETS
+from . import project_audio
 from .matcher import AssetMatcher, match_storyboard
 from .project import StateStorageError
 from .project_media import skill_video_folder, sync_current_clips
@@ -202,6 +203,7 @@ class Pipeline:
                 log("流水线结束：stopped")
                 return
             storyboard = store.load_json(pid, "storyboard.json")
+            audio = project_audio.current(store, pid, storyboard)
             matcher = AssetMatcher(store.asset_config(pid, self.config), os.path.join(store.root, pid))
             matches = match_storyboard(storyboard, matcher)
             if storyboard.get("format") == "h3_markdown":
@@ -374,6 +376,12 @@ class Pipeline:
                             g = gid_map.get(blk.get("id") or seg.get("id", ""), {})
                             seg["prompt"] = convert_at_mentions(
                                 seg["prompt"], g.get("images", []))
+                        if audio and audio["mode"] != "export":
+                            project_audio.attach(timeline, audio, Path(store.root, pid), bid,
+                                                 self.config["comfyui_input_dir"])
+                            bounds = audio["ranges"][bid]
+                            log(f"块 {bid} 项目音频 · {audio['mode']} · "
+                                f"{bounds['start']/24:.3f}–{bounds['end']/24:.3f} 秒")
                         graph = build_graph(api_template, timeline, run_settings)
                         # 一采 model 直连 UNET（复刻手动点击拓扑，绕开 LoRA+Sage 链污染 AV 分支）
                         from .unet_direct import force_direct_unet
@@ -592,7 +600,9 @@ class Pipeline:
                     )
                     prompt_txt = self._block_prompt(bid, pid)
                     targets = speech_targets(prompt_txt)
-                    expect_no_voice = not targets and not _has_legal_voice_source(prompt_txt)
+                    track = self.store.load_json(pid, "audio.json") or {}
+                    uses_original = track.get("mode") == "source"
+                    expect_no_voice = not uses_original and not targets and not _has_legal_voice_source(prompt_txt)
                     if final and final.get("filename"):
                         vpath = os.path.join(
                             self.config.get("output_dir", ""),
@@ -607,7 +617,7 @@ class Pipeline:
                                                 and any(term in description for term in ("locked camera", "stable close-up", "angled close-up holds")))
                                 qc = check_video(vpath, expect_no_voice=expect_no_voice,
                                                  fixed_camera=fixed_camera)
-                                if targets:
+                                if targets and not uses_original:
                                     dq = check_scripted_speech(vpath, targets, qc["audio"])
                                     qc["dialogue"] = dq
                                     if dq["ok"] is False:
@@ -686,6 +696,7 @@ class Pipeline:
             order = [b for b in order if b in blocks]
 
         finals = []
+        final_ids = []
         seen_files = set()
         seen_ids = set()
         for bid in order:
@@ -703,6 +714,7 @@ class Pipeline:
                 continue          # 同一文件只拼一次
             seen_files.add(key)
             finals.append(f)
+            final_ids.append(bid)
 
         if not finals:
             raise RuntimeError("没有可拼接的成片")
@@ -717,9 +729,13 @@ class Pipeline:
         with tempfile.NamedTemporaryFile(dir=directory, suffix=".mp4", delete=False) as temp:
             pending = Path(temp.name)
         try:
-            self._concat_videos(
-                [os.path.join(out_dir, f.get("subfolder", ""), f["filename"])
-                 for f in finals], str(pending))
+            paths = [os.path.join(out_dir, f.get("subfolder", ""), f["filename"])
+                     for f in finals]
+            audio = project_audio.current(self.store, pid, sb)
+            if audio and audio["mode"] in ("source", "export"):
+                project_audio.stitch(paths, pending, Path(self.store.root, pid), audio, final_ids)
+            else:
+                self._concat_videos(paths, str(pending))
             os.replace(pending, out_path)
         finally:
             pending.unlink(missing_ok=True)
