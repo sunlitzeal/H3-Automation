@@ -4,6 +4,7 @@ import { useApp } from "../App";
 export function Header() {
   const {
     paneCollapsed, setPaneCollapsed, comfy, badge, access, setAccessDlgOpen, classicMode,
+    stopComfy,
   } = useApp();
 
   return (
@@ -40,6 +41,8 @@ export function Header() {
         <span id="accessBadge" className="dim sm" role="status">{badge}</span>
         <div id="comfyStatus" className={"comfy-status " + comfy.cls}
              role="status" aria-live="polite">{comfy.txt}</div>
+        {access.local && <button className="mini-btn comfy-stop" type="button"
+          onClick={stopComfy} disabled={comfy.cls !== "ok"}>关闭 ComfyUI</button>}
       </div>
     </header>
   );

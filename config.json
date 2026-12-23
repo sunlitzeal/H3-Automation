@@ -1,6 +1,17 @@
 {
   "comfyui_api": "http://127.0.0.1:8188",
-  "comfyui_autostart": {"cwd":"D:\\ComfyUI-aki-v1.7\\ComfyUI","command":["D:\\ComfyUI-aki-v1.7\\python\\python.exe","main.py","--listen","127.0.0.1","--port","8188","--use-sage-attention"]},
+  "comfyui_autostart": {
+    "cwd": "D:\\ComfyUI-aki-v1.7\\ComfyUI",
+    "command": [
+      "D:\\ComfyUI-aki-v1.7\\python\\python.exe",
+      "main.py",
+      "--listen",
+      "127.0.0.1",
+      "--port",
+      "8188",
+      "--use-sage-attention"
+    ]
+  },
   "comfyui_input_dir": "D:\\ComfyUI-aki-v1.7\\ComfyUI\\input",
   "output_dir": "D:\\ComfyUI-aki-v1.7\\ComfyUI\\output",
   "workflow_template": "templates/director_workflow.json",
@@ -14,8 +25,8 @@
     "F:\\水利水文总剧本素材\\剧本一剧情\\一\\素材"
   ],
   "defaults": {
-    "width": 864,
-    "height": 480,
+    "width": 1280,
+    "height": 736,
     "fps": 24,
     "seed": 666,
     "continuity_overlap_frames": 22,
@@ -30,7 +41,8 @@
     "model_vae": "minimax_h3_video_vae_fp16.safetensors",
     "model_lora": "minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
     "steps": 20,
-    "cache_name": "final_v3"
+    "cache_name": "final_v3",
+    "audio_mode": "generate"
   },
   "server": {
     "host": "127.0.0.1",

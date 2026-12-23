@@ -261,6 +261,21 @@ def create_app() -> FastAPI:
     def comfy_status():
         return {"stats": client.system_stats(), "queue": client.queue_info()}
 
+    @app.post("/api/comfy/stop")
+    def stop_comfy(req: Request):
+        if not req.state.local:
+            raise HTTPException(403, "关闭 ComfyUI 仅允许在本机操作")
+        try:
+            queue = client.queue_info() or {}
+        except Exception:
+            queue = {}
+        if queue.get("running") or queue.get("pending"):
+            raise HTTPException(409, "ComfyUI 仍有任务运行，请先停止或等待当前任务完成")
+        result = pipeline.watchdog.stop_local()
+        if result.get("reason") == "not_owned":
+            raise HTTPException(409, "当前 ComfyUI 不是由自动化平台启动的")
+        return {"ok": True, "message": "ComfyUI 已关闭"}
+
     @app.post("/api/refresh_object_info")
     def refresh_oi():
         try:

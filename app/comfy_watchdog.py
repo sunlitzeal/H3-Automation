@@ -17,6 +17,30 @@ class ComfyWatchdog:
         self.child = None
         self.last_launch = float("-inf")
 
+    def stop_local(self):
+        """Stop the ComfyUI process started by this platform."""
+        with self.lock:
+            child = self.child
+            if not child or child.poll() is not None:
+                self.child = None
+                return {"stopped": False, "reason": "not_owned"}
+            try:
+                if os.name == "nt":
+                    subprocess.run(
+                        ["taskkill", "/PID", str(child.pid), "/T", "/F"],
+                        check=False, capture_output=True,
+                    )
+                else:
+                    child.terminate()
+                child.wait(timeout=8)
+            except (OSError, subprocess.TimeoutExpired):
+                try:
+                    child.kill()
+                except OSError:
+                    pass
+            self.child = None
+            return {"stopped": True}
+
     def start_local(self, base, log):
         url = urlsplit(base)
         if url.hostname not in ("127.0.0.1", "::1", "localhost") or not self.launch.get("command"):

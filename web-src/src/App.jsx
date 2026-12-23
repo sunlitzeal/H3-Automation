@@ -85,6 +85,19 @@ function Inner() {
     } catch { setComfy({ txt: "ComfyUI 不可达", cls: "bad" }); }
   };
 
+  const stopComfy = async () => {
+    if (!window.confirm("确定关闭由自动化平台启动的 ComfyUI 吗？")) return;
+    try {
+      const response = await directorFetch("/api/comfy/stop", { method: "POST" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || "关闭失败");
+      setComfy({ txt: "ComfyUI 已关闭", cls: "bad" });
+      toast("ComfyUI 已关闭");
+    } catch (error) {
+      toast(error.message || "关闭 ComfyUI 失败");
+    }
+  };
+
   // ── 素材缩略图 URL ──
   const thumbUrl = file =>
     `/api/thumb?pid=${encodeURIComponent(currentRef.current?.id || "")}&rev=` +
@@ -117,6 +130,41 @@ function Inner() {
     const buf = await f.arrayBuffer();
     setImporting(true);
     try {
+      // Re-importing the currently open H3 storyboard updates that project in
+      // place. This keeps completed groups and lets the server mark only
+      // changed prompt/image groups as pending instead of creating a duplicate.
+      let target = currentRef.current;
+      if (!(target?.storyboard?.format === "h3_markdown" && target.storyboard.source === f.name)) {
+        // The import button can be used while another project is selected.
+        // Look up the already imported project by its storyboard filename so
+        // the same file never silently creates a duplicate project.
+        const listed = await directorFetch("/api/projects").then(response => response.json());
+        for (const item of listed.projects || []) {
+          if (item.id === target?.id) continue;
+          const detail = await directorFetch(`/api/projects/${encodeURIComponent(item.id)}`)
+            .then(response => response.ok ? response.json() : null);
+          if (detail?.storyboard?.format === "h3_markdown"
+              && detail.storyboard.source === f.name) {
+            target = detail;
+            break;
+          }
+        }
+      }
+      if (target?.storyboard?.format === "h3_markdown"
+          && target.storyboard.source === f.name) {
+        if (folder && target.asset_directory?.asset_main_dir !== folder) {
+          const binding = await directorFetch(
+            `/api/projects/${encodeURIComponent(target.id)}/asset-directory`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ asset_main_dir: folder }),
+            });
+          const bindingResult = await binding.json();
+          if (!binding.ok) throw new Error(bindingResult.detail || "素材目录更新失败");
+        }
+        await updateStoryboard(target.id, f);
+        return;
+      }
       const r = await directorFetch("/api/projects", {
         method: "POST",
         headers: { "X-Filename": encodeURIComponent(f.name), "X-Asset-Directory": encodeURIComponent(folder) },
@@ -812,7 +860,7 @@ function Inner() {
     projects, current, segData, selected, collapsed, pendingPid, tab,
     paneCollapsed, comfy, stitchHist, importing, inspectedId, sheetOpen,
     access, badge, automaticImport, importLabel, importTasks, projectImport, classicMode: CLASSIC, retryAutomaticImport,
-    setTab, setPaneCollapsed, setSheetOpen, setInspectedId, setSelected,
+    setTab, setPaneCollapsed, setSheetOpen, setInspectedId, setSelected, stopComfy,
     onFilePicked, importScript, updatingStoryboard, updateStoryboard,
     thumbUrl, refreshComfy, loadProjectIfNeeded,
     showShot, closeInspector,

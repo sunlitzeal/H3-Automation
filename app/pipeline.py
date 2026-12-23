@@ -617,6 +617,35 @@ class Pipeline:
                                                 and any(term in description for term in ("locked camera", "stable close-up", "angled close-up holds")))
                                 qc = check_video(vpath, expect_no_voice=expect_no_voice,
                                                  fixed_camera=fixed_camera)
+                                # ── 频段误报防线：无台词组"检出人声"先离线识别复核 ──
+                                # 水下声/嗡鸣/脉冲等低频音效会落进 85-1200Hz 频段检测窗，
+                                # 先用工作台自带离线 Whisper 复核：无字词→环境声误报，
+                                # 转待听审（ok=None），不再烧换 seed 重跑；有字词→维持不合格。
+                                if expect_no_voice and qc["ok"] is False and any(
+                                        (r or "").startswith("音频:检出人声") for r in qc["reasons"]):
+                                    vs = qc["audio"].get("voice_seconds", 0)
+                                    try:
+                                        from .qc_speech import transcribe
+                                        heard = transcribe(vpath, None)
+                                    except Exception as e:
+                                        qc["ok"] = None
+                                        qc["review"] = True
+                                        qc["reasons"] = [r for r in qc["reasons"]
+                                                         if not r.startswith("音频:检出人声")]
+                                        qc["reasons"].append(
+                                            "音频:频段疑似人声 %.1fs，离线识别不可用（%s），转待听审" % (vs, e))
+                                    else:
+                                        sample = "".join(w for _, _, w in heard)[:40].strip()
+                                        if len(sample) >= 2:
+                                            qc["reasons"].append(
+                                                "音频:识别到疑似语音「%s」，维持不合格" % sample)
+                                        else:
+                                            qc["ok"] = None
+                                            qc["review"] = True
+                                            qc["reasons"] = [r for r in qc["reasons"]
+                                                             if not r.startswith("音频:检出人声")]
+                                            qc["reasons"].append(
+                                                "音频:频段疑似人声 %.1fs，离线识别无语音（环境声误报），待听审" % vs)
                                 if targets and not uses_original:
                                     dq = check_scripted_speech(vpath, targets, qc["audio"])
                                     qc["dialogue"] = dq

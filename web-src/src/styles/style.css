@@ -255,6 +255,16 @@ header::after {
 .comfy-status.bad { color: var(--danger); border-color: var(--danger-subtle); }
 .comfy-status.bad::before { background: var(--danger); }
 
+.comfy-stop {
+  color: var(--danger);
+  border-color: var(--danger-subtle);
+}
+
+.comfy-stop:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
 /* ══════════ 主布局 ══════════ */
 main {
   display: grid;
