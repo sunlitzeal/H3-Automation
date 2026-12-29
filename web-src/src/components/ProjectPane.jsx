@@ -1,4 +1,5 @@
 /* 项目侧栏 + 折叠后的图标条（含右侧小圆点） */
+import { useState } from "react";
 import { useApp } from "../App";
 import { stLabel } from "../api";
 import { ImportTask } from "./ImportTask";
@@ -11,6 +12,20 @@ export function ProjectPane() {
   } = useApp();
 
   const act = pendingPid || (current && current.id);
+  const [query, setQuery] = useState("");
+  const [expanded, setExpanded] = useState({});
+  const needle = query.trim().toLowerCase();
+  const groups = new Map();
+  for (const project of [...projects].sort((a, b) => (b.created || 0) - (a.created || 0))) {
+    const date = project.created && new Date(project.created * 1000);
+    const stamp = date && Number.isFinite(date.getTime())
+      ? [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-")
+      : "日期未知";
+    if (needle && ![project.title, project.id, stamp].some(value => String(value || "").toLowerCase().includes(needle))) continue;
+    if (!groups.has(stamp)) groups.set(stamp, []);
+    groups.get(stamp).push(project);
+  }
+  const matches = [...groups.values()].flat();
 
   const dots = projects.map(p => {
     let cls = "rail-dot";
@@ -45,14 +60,35 @@ export function ProjectPane() {
         </label>
         {automaticImport && importTasks.filter(task => !task.project_id).map(task =>
           <ImportTask key={task.id} task={task} compact />)}
-        <ul id="projectList" className="project-list" role="list">
-          {projects.map(p => {
+        <input className="project-search" type="search" aria-label="搜索分镜表" placeholder="搜索剧名、日期或项目 ID"
+          value={query} onChange={e => setQuery(e.target.value)}
+          onKeyDown={e => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Escape") setQuery("");
+            if (e.key === "Enter" && matches.length === 1) loadProjectIfNeeded(matches[0].id);
+          }} />
+        {needle && <small className="dim" role="status">{matches.length ? `找到 ${matches.length} 个项目` : "没有匹配的项目"}</small>}
+        <div id="projectList" className="project-groups">
+          {[...groups].map(([day, items], index) => {
+            const open = Boolean(needle) || (expanded[day] ?? (index === 0 || items.some(p => p.id === act)));
+            return <section key={day}>
+              <button type="button" className="project-day" aria-expanded={open} disabled={Boolean(needle)}
+                onClick={() => setExpanded(prev => ({ ...prev, [day]: !open }))}>
+                <span aria-hidden="true">{open ? "▾" : "▸"}</span> {day}<span className="project-count">{items.length}</span>
+              </button>
+              {open && <ul className="project-list" role="list">
+          {items.map(p => {
             const shotsTxt = p.id === current?.id && segData?.groups
               ? ` · ${segData.groups.length} 镜`
               : ((p.total_shots || p.total_groups) ? ` · ${p.total_shots || p.total_groups} 镜` : "");
             return (
               <li key={p.id} data-id={p.id} className={act === p.id ? "active" : ""}
-                  onClick={() => loadProjectIfNeeded(p.id)}>
+                  tabIndex={0} onKeyDown={e => {
+                    if (e.target === e.currentTarget && ["Enter", " "].includes(e.key)) {
+                      e.preventDefault();
+                      loadProjectIfNeeded(p.id);
+                    }
+                  }} onClick={() => loadProjectIfNeeded(p.id)}>
                 <button className="pdel" title="移入回收站" aria-label={"删除项目 " + p.title}
                         onClick={e => { e.stopPropagation(); askDelete(p.id, p.title); }}>×</button>
                 <span className={"st " + (p.status || "idle")}>{stLabel(p.status)}</span>
@@ -62,7 +98,10 @@ export function ProjectPane() {
               </li>
             );
           })}
-        </ul>
+              </ul>}
+            </section>;
+          })}
+        </div>
       </aside>
 
       {/* 折叠后的图标条 */}
