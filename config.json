@@ -14,6 +14,23 @@
   },
   "comfyui_input_dir": "D:\\ComfyUI-aki-v1.7\\ComfyUI\\input",
   "output_dir": "D:\\ComfyUI-aki-v1.7\\ComfyUI\\output",
+  "mj_image": {
+    "endpoint": "http://127.0.0.1:8848",
+    "megapixels": 2,
+    "autostart": true,
+    "startup_timeout_seconds": 300,
+    "timeout_seconds": 720,
+    "engine": {
+      "python": "H:\\sunlitzeal\\resources\\engine\\python_embeded\\python.exe",
+      "cwd": "H:\\sunlitzeal\\resources\\engine\\ComfyUI",
+      "models_dir": "H:\\sunlitzeal\\resources\\engine\\ComfyUI\\models",
+      "output_dir": "H:\\sunlitzeal\\output",
+      "input_dir": "H:\\sunlitzeal\\workspace\\comfy-input",
+      "user_dir": "H:\\sunlitzeal\\data\\engines\\unified\\comfy-user",
+      "temp_dir": "H:\\sunlitzeal\\workspace\\temp",
+      "log": "H:\\sunlitzeal\\data\\liucheng-mj-engine.log"
+    }
+  },
   "workflow_template": "templates/director_workflow.json",
   "h3_default_workflow": "optimized_base",
   "h3_workflows": {

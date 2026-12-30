@@ -11,11 +11,12 @@ const LABELS = {
 };
 const KINDS = { character: "人物", location: "场景", prop: "道具" };
 const SOURCES = { flow: "Google Flow", codex: "Codex", gemini: "Gemini", openai: "OpenAI", upload: "本地上传",
-  library: "素材库", local: "本机 ComfyUI" };
+  library: "素材库", local: "本机 ComfyUI", mj: "本机 MJ" };
 const PLANNERS = [["agy", "Antigravity"], ["codex", "Codex CLI"], ["gemini", "Gemini API"]];
 const PROVIDERS = [
   ["flow", "Google Flow · 0 积分"], ["codex", "Codex 内置生图"],
   ["gemini", "Gemini API"], ["openai", "OpenAI Images API"],
+  ["mj", "本机 MJ · sunlitzeal"],
 ];
 const ACTIVE = new Set(["queued", "planning", "generating"]);
 const json = (method, body) => ({ method, body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
@@ -310,7 +311,9 @@ export function ScriptStudio() {
             <div className="studio-config">
               <Settings {...settings} ratio={ratio} setRatio={setRatio} />
               <p className="studio-note">{provider === "flow" ? "Google Flow 使用专用 Chrome 的登录状态。" :
-                provider === "codex" ? "生图使用本机已登录的 Codex 额度。" : "生图使用已配置的 API 额度。"}
+                provider === "codex" ? "生图使用本机已登录的 Codex 额度。" :
+                provider === "mj" ? "MJ 使用 sunlitzeal 本机引擎（Krea2 + MJ 风格 LoRA），未启动时自动拉起，等视频任务空闲后出图。" :
+                "生图使用已配置的 API 额度。"}
                 {" "}剧本会发送到所选分析服务。</p>
             </div>
             <button className="studio-button studio-primary studio-submit" disabled={!file || busy || !available}>

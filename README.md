@@ -86,6 +86,7 @@ H3 分镜开头剪辑表可添加「成片帧区间」列。首列为组号，�
 顶栏「独立出图」可以指定服务、重跑单张、比较版本或上传照片。新版和旧版导演台分别保存分镜项目与回收站。首页自动导入和独立出图创建的项目出现在新版；原有手动导入的项目通过旧版 `/?mode=classic` 查看。顶栏可随时切换，两个入口分别记住上次打开的项目。视频在各自的分镜墙里启动。
 
 - 默认使用已登录的 Antigravity CLI 分析剧本，调用本机 `flow-mcp` 生成原图。请保持 Flow MCP 专用 Chrome 登录。首页没有打开项目时，平台会创建素材项目。Flow 每次只生成一张图片，提交时积分上限设为 0。
+- 本机 MJ（sunlitzeal）：在「自动出图」页的「素材生图」里选择「本机 MJ · sunlitzeal」，走 `H:\sunlitzeal` 自带引擎的 Krea2 + MJ 风格 LoRA 工作流。引擎没开时平台会按 `config.json → mj_image.engine` 自动在后台拉起（不弹窗口），一批出完自动卸载模型释放显存；出图尺寸由 `mj_image.megapixels` 控制（默认 2，可改 4），`endpoint` 默认 `http://127.0.0.1:8848`，已打开 sunlitzeal 创作台时直接复用它的引擎。首页导演台自动导入在 Flow、Codex 都不可用时也会选到本机 MJ。
 - 可选 Codex CLI 分析和 Codex 内置生图，使用该 CLI 的登录。Windows 优先查找已安装的 Codex 桌面包，也可以设置 `LIUCHENG_CODEX_EXE`。Antigravity CLI 路径可以用 `LIUCHENG_AGY_EXE` 指定。
 - 可选 Gemini API 分析和生图，服务进程读取 `GEMINI_API_KEY` 或 `GOOGLE_API_KEY`。OpenAI Images API 生图读取 `OPENAI_API_KEY`。密钥通过后台进程环境配置。
 - Flow 默认读取当前用户目录的 `flow-mcp/dist/index.js`，可用 `LIUCHENG_FLOW_ENTRY` 和 `LIUCHENG_NODE_EXE` 指定路径。独立的本机 Flow 控制端口默认为 `18789`，可用 `LIUCHENG_FLOW_PORT` 修改。

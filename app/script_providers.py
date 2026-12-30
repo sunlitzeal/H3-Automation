@@ -14,6 +14,7 @@ import time
 
 import requests
 
+from . import script_mj_image
 from .script_plan import Plan, SYSTEM
 
 
@@ -55,13 +56,14 @@ def gemini_key():
     return os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
 
 
-def options():
+def options(config=None):
     return {
         "planning": {"agy": bool(executable("agy")), "codex": bool(executable("codex")),
                      "gemini": bool(gemini_key())},
         "images": {"flow": bool(flow_node() and flow_entry().is_file()),
                    "codex": bool(executable("codex")), "gemini": bool(gemini_key()),
-                   "openai": bool(os.getenv("OPENAI_API_KEY"))},
+                   "openai": bool(os.getenv("OPENAI_API_KEY")),
+                   "mj": script_mj_image.available(config)},
     }
 
 

@@ -19,6 +19,7 @@ from .parser_h3 import parse_h3
 from .parser_script import read_script_text
 from .project import ProjectStore
 from .script_local_image import render_local
+from .script_mj_image import release_engine as release_mj_engine, render_mj
 from .script_plan import KINDS, existing_h3, plan_document
 from .script_providers import FlowBridge, FlowJobFailed, FlowNotReady, api_image, options, plan_script
 
@@ -52,7 +53,7 @@ class ScriptJobs:
 
     def public(self, record):
         result = dict(record)
-        result["assets"] = [{k: v for k, v in asset.items() if k not in {"flow_task", "local_task"}}
+        result["assets"] = [{k: v for k, v in asset.items() if k not in {"flow_task", "local_task", "mj_task"}}
                             for asset in record["assets"]]
         return result
 
@@ -92,10 +93,10 @@ class ScriptJobs:
             self.flow.close()
 
     def new(self, data, filename, planner, provider, ratio, entry="studio"):
-        current_options = options()
+        current_options = options(self.config)
         if entry == "director":
             planner = next((name for name in ("agy", "codex") if current_options["planning"].get(name)), None)
-            provider = next((name for name in ("flow", "codex") if current_options["images"].get(name)), "local")
+            provider = next((name for name in ("flow", "codex", "mj") if current_options["images"].get(name)), "local")
             if not planner:
                 raise HTTPException(409, "自动导入需要已登录的剧本分析和生图服务")
         if planner not in current_options["planning"] or (provider not in current_options["images"] and provider != "local"):
@@ -133,7 +134,7 @@ class ScriptJobs:
                 data = plan_script(job["planner"], source, directory, job["ratio"])
                 ready = plan_document(data, job["title"], job["ratio"])
             except (OSError, RuntimeError, ValueError):
-                if job.get("entry") != "director" or job["planner"] != "agy" or not options()["planning"].get("codex"):
+                if job.get("entry") != "director" or job["planner"] != "agy" or not options(self.config)["planning"].get("codex"):
                     raise
                 job.update(planner="codex", notice="Antigravity 分析未完成，已切换到 Codex 分析剧本。")
                 self.save(job)
@@ -261,6 +262,7 @@ class ScriptJobs:
         asset.update(state="ready", error=None)
         asset.pop("flow_task", None)
         asset.pop("local_task", None)
+        asset.pop("mj_task", None)
         self.save(job)
         if not asset["active"] and len(asset["versions"]) == 1:
             try:
@@ -270,7 +272,8 @@ class ScriptJobs:
                 self.save(job)
 
     def render(self, job, asset):
-        provider = "flow" if asset.get("flow_task") else ("local" if asset.get("local_task") else job["provider"])
+        provider = next((name for name in ("flow", "local", "mj") if asset.get(name + "_task")),
+                        job["provider"])
         prompt = asset["prompt"] + "\nClean single reference image. No subtitles, annotations, or collage."
         ratio = job["ratio"] if asset["kind"] == "location" else "1:1"
         if provider == "flow":
@@ -286,6 +289,9 @@ class ScriptJobs:
         elif provider == "local":
             image = render_local(self.config, self.pipeline, prompt, ratio, job["id"], asset,
                                  lambda: self.save(job), self.closing)
+        elif provider == "mj":
+            image = render_mj(self.config, self.pipeline, prompt, ratio, job["id"], asset,
+                              lambda: self.save(job), self.closing)
         else:
             image = api_image(provider, prompt, ratio)
         self.add_version(job, asset, image, provider)
@@ -350,6 +356,9 @@ class ScriptJobs:
             ) else "done"
         except Exception as error:
             job.update(status="error", error=error_text(error))
+        finally:
+            if job.get("provider") == "mj":
+                release_mj_engine(self.config)
         self.save(job)
 
     def rerun(self, job_id, body):
@@ -358,7 +367,7 @@ class ScriptJobs:
             if job["status"] in ACTIVE:
                 raise HTTPException(409, "任务进行中")
             planner, provider = body.get("planner", job["planner"]), body.get("provider", job["provider"])
-            available = options()
+            available = options(self.config)
             if not available["planning"].get(planner) and not job["project_id"]:
                 raise HTTPException(409, "剧本分析服务尚未配置")
             if not available["images"].get(provider) and not (provider == "local" and job.get("entry") == "director"):
@@ -373,7 +382,16 @@ class ScriptJobs:
                     raise HTTPException(422, "请输入 12–1800 字符的素材提示词")
                 if asset.get("flow_task") and (prompt != asset["prompt"] or provider != "flow"):
                     raise HTTPException(409, "请先查询现有 Flow 任务，再修改提示词或更换图像服务")
+                if asset.get("mj_task") and (prompt.strip() != asset["prompt"] or provider != "mj"):
+                    asset.pop("mj_task", None)
+                if provider == "mj":
+                    asset.pop("local_task", None)
                 asset["prompt"] = prompt.strip()
+            for item in job["assets"]:
+                if provider != "mj":
+                    item.pop("mj_task", None)
+                else:
+                    item.pop("local_task", None)
             if "provider" in body and (provider != job["provider"] or selected):
                 job["fallback"] = False
             job.update(status="queued", planner=planner, provider=provider, error=None)
@@ -410,7 +428,7 @@ def script_router(manager):
 
     @api.get("/options")
     def get_options():
-        return options()
+        return options(manager.config)
 
     @api.get("/jobs")
     def jobs(entry: Literal["studio", "director"] | None = None, summary: bool = False):
